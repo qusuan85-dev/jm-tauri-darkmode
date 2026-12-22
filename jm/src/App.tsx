@@ -21,7 +21,9 @@ import {
   normalizeReadingWork,
 } from "./reading/navigation";
 import type { ChapterNavItem, ReadingSource, ReadingTarget, ReadingWork } from "./reading/navigation";
-import { readStorage, writeStorage } from "./utils/storage";
+import { readStorage } from "./utils/storage";
+import { pauseDownloads } from "./cache/downloads";
+import { prefill } from "./settings/privacy";
 import { decodeUtf8Base64 } from "./utils/utf8Base64";
 
 const ComicDetailPage = lazy(() => import("./pages/ComicDetailPage"));
@@ -448,7 +450,7 @@ function CategoryRankRoute(props: { session: Session; onAuthExpired: () => void 
       onAuthExpired={props.onAuthExpired}
       onOpenComic={openComic}
       onOpenSearch={(query) => {
-        writeStorage("jm_search_prefill", query);
+        prefill(query);
         navigate("/home/search");
       }}
     />
@@ -517,7 +519,7 @@ function DetailRoute(props: { session: Session; onAuthExpired: () => void }) {
       }}
       onAuthExpired={props.onAuthExpired}
       onOpenSearch={(query) => {
-        writeStorage("jm_search_prefill", query);
+        prefill(query);
         navigate("/home/search");
       }}
       onOpenReader={(target: ReadingTarget, startPage) =>
@@ -583,12 +585,13 @@ function ReadingRoute(props: { session: Session }) {
         });
       }}
       onGoHome={() => navigate(`/home/${homeSub}`)}
-      onOpenChapter={(nextId, nextTitle) =>
+      onOpenChapter={(nextId, nextTitle, nextPage) =>
         navigate(buildReadingPath(workId, nextId, nextTitle), {
           replace: true,
           state: {
             work,
             chapterTitle: nextTitle,
+            startPage: nextPage,
             chapters,
             homeSub,
             fromPath: legacyFromPath,
@@ -611,6 +614,9 @@ function AppRoutes() {
   const [startupCheckDone, setStartupCheckDone] = useState(
     () => isAccountSession(session),
   );
+
+  const uid=session?.user.uid;
+  useEffect(()=>()=>{if(uid!=null)pauseDownloads(uid)},[uid]);
 
   const onLoggedIn = useCallback((s: Session) => {
     silentLoginCountRef.current = 0;

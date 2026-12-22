@@ -18,6 +18,8 @@ import ListViewToggle from "../components/ListViewToggle";
 import ShelfTabs, { useShelfColumns } from "../components/ShelfTabs";
 import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
+import {DownloadCenter,useDownloads} from "../cache/downloads";
+import {getAllReadProgress} from "../reading/progress";
 import { refreshCachedAlbums } from "../cache/cachedAlbums";
 import { getImgBase } from "../config/endpoints";
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
@@ -58,7 +60,7 @@ type CachedRow = {
   cachedChapters: number;
 };
 
-type CachedSort = "newest" | "size" | "title";
+type CachedSort = "unread" | "newest" | "size" | "title";
 
 const viewKey = "jm_view_cached";
 const sortKey = "jm_sort_cached";
@@ -120,9 +122,10 @@ export default function CachedPage(props: {
 }) {
   const grid = useShelfColumns();
   const [viewMode, setViewMode] = usePersistedViewMode(viewKey);
+  const [analysisOpen,setAnalysisOpen]=useState(false);
   const [sortMode, setSortMode] = useState<CachedSort>(() => {
     const v = readStorage(sortKey);
-    return v === "size" || v === "title" ? v : "newest";
+    return v==="unread" || v === "size" || v === "title" ? v : "newest";
   });
   const [rows, setRows] = useState<CachedRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -251,7 +254,12 @@ export default function CachedPage(props: {
 
   useEffect(() => {
     void load();
+    const sync=()=>void load();
+    window.addEventListener("jm-cache-updated",sync);
+    return ()=>window.removeEventListener("jm-cache-updated",sync);
   }, [load]);
+  const {jobs}=useDownloads(props.session);
+  const dates=useMemo(()=>new Map(getAllReadProgress().map(p=>[p.aid,p.updatedAt])),[]);
 
   const visible = useMemo(() => {
     const keyword = filter.trim().toLowerCase();
@@ -264,11 +272,12 @@ export default function CachedPage(props: {
         )
       : rows;
     const sorted = [...filtered];
-    if (sortMode === "size") sorted.sort((a, b) => b.bytes - a.bytes);
+    if(sortMode==="unread")sorted.sort((a,b)=>(dates.get(a.aid)||0)-(dates.get(b.aid)||0));
+    else if (sortMode === "size") sorted.sort((a, b) => b.bytes - a.bytes);
     else if (sortMode === "title") sorted.sort((a, b) => (a.title || a.aid).localeCompare(b.title || b.aid));
     else sorted.sort((a, b) => b.newestMs - a.newestMs);
     return sorted;
-  }, [filter, rows, sortMode]);
+  }, [filter, rows, sortMode, dates]);
 
   const totalBytes = useMemo(() => rows.reduce((sum, row) => sum + row.bytes, 0), [rows]);
 
@@ -296,6 +305,9 @@ export default function CachedPage(props: {
 
   const confirmDelete = async () => {
     const row = pendingDelete;
+    if(row&&jobs.some(j=>j.aid===row.aid && (j.state==="下载中"||j.state==="排队中"))){
+      setError("请先暂停该作品的下载任务");setPendingDelete(null);return;
+    }
     if (!row || deleting[row.aid]) return;
     setDeleting((prev) => ({ ...prev, [row.aid]: true }));
     let deleted = false;
@@ -320,6 +332,18 @@ export default function CachedPage(props: {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ShelfTabs grid={viewMode === "card" ? grid : undefined} />
+      <DownloadCenter session={props.session}/>
+      {rows.length>0&&<details onToggle={e=>setAnalysisOpen(e.currentTarget.open)} className="jm-options rounded-2xl bg-white">
+       <summary>空间分析 · {formatBytes(totalBytes)}</summary>
+       <div className="space-y-3 p-4 text-xs">
+        <p className="text-zinc-500">占用最多的 5 部 · 可按最久未读排序后逐项清理</p>
+        {analysisOpen&&[...rows].sort((a,b)=>b.bytes-a.bytes).slice(0,5).map(r=><div key={r.aid}>
+         <div className="flex justify-between gap-3"><span className="truncate">{r.title||r.aid} · {dates.has(r.aid)?new Date(dates.get(r.aid)!).toLocaleDateString():"无阅读记录"}</span><span className="shrink-0">{formatBytes(r.bytes)}</span></div>
+         <div className="mt-2 h-1.5 rounded-full bg-zinc-100"><div className="h-full rounded-full bg-accent" style={{width:(100*r.bytes/(totalBytes||1))+"%"}}/></div>
+        </div>)}
+        <button className="min-h-10 text-accent" onClick={()=>setSortMode("unread")}>按最久未读排列 ↓</button>
+       </div>
+      </details>}
       <div className="font-mono text-[11px] tracking-wide text-zinc-500">
         已缓存 · {rows.length} 个本子 · 共 {formatBytes(totalBytes)}
         {visible.length !== rows.length ? ` · 筛选出 ${visible.length} 个` : ""}
@@ -340,6 +364,7 @@ export default function CachedPage(props: {
             onChange={(e) => setSortMode(e.currentTarget.value as CachedSort)}
           >
             <option value="newest">最近缓存</option>
+            <option value="unread">最久未读</option>
             <option value="size">占用大小</option>
             <option value="title">标题</option>
           </select>

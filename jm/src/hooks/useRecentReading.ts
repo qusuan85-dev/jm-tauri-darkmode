@@ -71,10 +71,12 @@ export function useRecentReading(props: ReadingActions) {
         progress?.chapterId != null
           ? chapters.find((c) => String(c.id) === String(progress.chapterId))
           : null;
-      const chosen = target ?? first ?? { id: aid, sort: 1, name: "" };
+      const next = target && progress?.pageCount && progress.pageIndex === progress.pageCount
+        ? chapters[chapters.indexOf(target)+1] : undefined;
+      const chosen = next ?? target ?? first ?? { id: aid, sort: 1, name: "" };
       const chapterId = String(chosen.id ?? aid);
       const chapterTitle = formatChapterTitle(chosen);
-      const startPage = target ? progress?.pageIndex ?? 1 : 1;
+      const startPage = target && !next ? progress?.pageIndex ?? 1 : 1;
       props.onOpenReader(aid, chapterId, chapterTitle, chapters, startPage);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

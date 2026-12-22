@@ -44,6 +44,8 @@ function ChapterNavBar(props: {
 }
 
 type ReadingPageMenuProps = {
+  extras: React.ReactNode;
+  layout: ReturnType<typeof import("../reading/layout").usePageLayout>;
   visible: boolean;
   page: number;
   total: number;
@@ -96,6 +98,7 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
           <input type="range" aria-label="章节进度" min={1} max={Math.max(1, props.total)}
             value={props.page} disabled={props.total <= 1} onChange={(e) => props.onSeek(Number(e.currentTarget.value))}
             className="h-10 w-full" />
+          {props.extras}
           <ChapterNavBar
             chapters={props.chapters}
             chapterId={props.chapterId}
@@ -131,6 +134,14 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
               className="h-5 w-5 flex-none"
             />
           </label>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <select className="h-11 rounded-xl px-3" aria-label="页面布局" value={props.layout.mode} onChange={e=>props.layout.setMode(e.target.value)}>
+              <option value="single">单页阅读</option>
+              <option value="double">双页阅读</option>
+              <option value="auto">横屏或平板双页</option>
+            </select>
+            <label className="flex h-11 items-center gap-2">智能裁边<input type="checkbox" className="size-5" checked={props.layout.trim} onChange={e=>props.layout.setTrim(e.target.checked)}/></label>
+          </div>
           <details className="mt-2 border-t border-white/20">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><SlidersHorizontal size={15}/>缩放与滚动</summary>
           <div className="mt-2">

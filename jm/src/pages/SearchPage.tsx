@@ -9,6 +9,7 @@ import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
 
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
+import { useFilters } from "../components/Discovery";
 import { createSearchAdapter } from "../sources/searchAdapter";
 import type { SearchAdapter } from "../sources/searchAdapter";
 import {
@@ -23,7 +24,7 @@ type SortKey = string;
 
 const SORT_KEY = "jm_search_sort";
 const HISTORY_KEY = "jm_search_history";
-const PREFILL_KEY = "jm_search_prefill";
+import { privateMode,takeQuery } from "../settings/privacy";
 const VIEW_KEY = "jm_view_search";
 const BATCH_KEY = "jm_search_batch_size";
 const STATE_KEY = "jm_search_state_v1";
@@ -132,6 +133,7 @@ function normalizeState(raw: any): SearchState | null {
 }
 
 function loadState(): SearchState | null {
+  if(privateMode()) return null;
   if (memoryState) return memoryState;
   const raw = readJsonStorage<unknown>(STATE_KEY);
   memoryState = normalizeState(raw);
@@ -139,6 +141,7 @@ function loadState(): SearchState | null {
 }
 
 function saveState(state: SearchState) {
+  if(privateMode()) return;
   memoryState = state;
   if (!state.query) {
     removeStorage(STATE_KEY);
@@ -201,7 +204,7 @@ export default function SearchPage(props: {
   const [errorText, setErrorText] = useState("");
   const [viewMode, setViewMode] = usePersistedViewMode(VIEW_KEY);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [history, setHistory] = useState<string[]>(() => loadHistory());
+  const [history, setHistory] = useState<string[]>(() => privateMode()?[]:loadHistory());
   const [historyFilter, setHistoryFilter] = useState("");
 
   const composingRef = useRef(false);
@@ -238,7 +241,7 @@ export default function SearchPage(props: {
     return () => window.removeEventListener("mousedown", onDown);
   }, []);
 
-  const list = visibleCount > 0 ? items.slice(0, visibleCount) : [];
+  const {list,panel,busy:filtering}=useFilters(items,visibleCount,props.session,author=>{setQueryInput(author);runSearch({query:author,sort:"mr"})});
   const hasMoreInBuffer = visibleCount < items.length;
   const canLoadMore = Boolean(committedQuery) && (hasMoreInBuffer || !exhausted);
 
@@ -365,9 +368,10 @@ export default function SearchPage(props: {
       setLoading(false);
       autoLoadArmedRef.current = true;
       setHistoryOpen(false);
-      setSearchParams({ q, sort }, { replace: true });
+      if(!privateMode())setSearchParams({ q, sort }, { replace: true });
       scrollYRef.current = 0;
       window.scrollTo({ top: 0, behavior: "auto" as ScrollBehavior });
+      if(privateMode())return;
       setHistory((prev) => {
         const nextHistory = [q, ...prev.filter((x) => x !== q)].slice(0, 30);
         saveHistory(nextHistory);
@@ -388,7 +392,7 @@ export default function SearchPage(props: {
   // Mirror the current session into the URL so it stays meaningful (and so a
   // deep link / reload lands on the same search).
   useEffect(() => {
-    if (!committedQuery) return;
+    if (!committedQuery || privateMode()) return;
     if ((searchParams.get("q") ?? "").trim() === committedQuery && searchParams.get("sort") === searchSort)
       return;
     setSearchParams({ q: committedQuery, sort: searchSort }, { replace: true });
@@ -396,9 +400,9 @@ export default function SearchPage(props: {
 
   useEffect(() => {
     if (prefillRef.current) return;
-    const q = readStorage(PREFILL_KEY) ?? "";
+    const q = takeQuery();
     if (!q.trim()) return;
-    removeStorage(PREFILL_KEY);
+
     prefillRef.current = true;
     setQueryInput(q);
     runSearch({ query: q });
@@ -711,10 +715,11 @@ export default function SearchPage(props: {
           <div className="ml-auto"><ListViewToggle value={viewMode} onChange={setViewMode} /></div>
         </div>
       </div>
+      {panel}
       <div>
         {committedQuery && (
           <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-            <span role="status">{total != null ? `共 ${total} 条 · ` : ""}已加载 {list.length}{loading ? " · 加载中…" : ""}</span>
+            <span role="status">{total != null ? `共 ${total} 条 · ` : ""}已加载 {visibleCount}{loading ? " · 加载中…" : ""}</span>
             {canLoadMore && !errorText && <button type="button" disabled={loading} className="ml-auto min-h-11 shrink-0 text-accent" onClick={() => void loadMore()}>加载更多</button>}
             <button type="button" className="min-h-11 shrink-0" onClick={clearResults}>清空结果</button>
           </div>
@@ -738,7 +743,7 @@ export default function SearchPage(props: {
         {!list.length && !loading && !errorText ? (
           <EmptyState
             compact
-            title="暂无结果"
+            title={filtering?"正在筛选…":visibleCount?"没有匹配的作品":"暂无结果"}
             description={
               committedQuery
                 ? "换个关键词、排序方式，或稍后再试。"

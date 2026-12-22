@@ -105,6 +105,7 @@ export type DetailAdapter = {
     aid: string;
     token?: string;
     series: DetailChapter[];
+    active?: () => boolean;
     onProgress: (progress: CacheResult) => void;
   }): Promise<CacheResult>;
 
@@ -246,12 +247,13 @@ export function createJmDetailAdapter(ctx: { cookies: Cookies }): DetailAdapter 
       });
     },
 
-    async cacheAll({ aid, series, onProgress }) {
+    async cacheAll({ aid, series, onProgress, active }) {
       const { invoke } = await import("@tauri-apps/api/core");
       const jobs: Array<{ chapterId: string; images: string[]; nums: number[] }> = [];
       let total = 0;
 
       for (const chapter of series) {
+        if(active && !active()) throw Error("已暂停");
         const chapterId = toText(chapter.id) || aid;
         if (!chapterId) continue;
         const [raw, scramble] = await Promise.all([
@@ -261,6 +263,7 @@ export function createJmDetailAdapter(ctx: { cookies: Cookies }): DetailAdapter 
         const imagePaths = Array.isArray(raw?.images)
           ? raw.images.filter((x: unknown): x is string => typeof x === "string")
           : [];
+        if(!imagePaths.length) throw Error("章节图片为空");
         const sorted = [...imagePaths].sort((a, b) => {
           const na = numKey(a);
           const nb = numKey(b);
@@ -290,6 +293,7 @@ export function createJmDetailAdapter(ctx: { cookies: Cookies }): DetailAdapter 
       onProgress({ done, total, failed });
       for (const job of jobs) {
         for (let i = 0; i < job.images.length; i += 1) {
+          if(active && !active()) throw Error("已暂停");
           try {
             await invoke<string>("api_image_descramble_file", {
               url: normalizeImgUrl(job.images[i], job.chapterId),

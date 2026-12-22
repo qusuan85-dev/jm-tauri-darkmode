@@ -47,6 +47,108 @@ import java.io.File
  * content this WebView loads.
  */
 class MainActivity : TauriActivity() {
+  private var locked: android.app.Dialog? = null
+  private var verifying = false
+  private var backupText: String? = null
+  private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    finishCheck(it.resultCode == RESULT_OK)
+  }
+  private val restoreFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) Thread {
+      val text = runCatching {
+        requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+          val buf = CharArray(8192)
+          val out = StringBuilder()
+          while (true) {
+            val n = reader.read(buf)
+            if (n < 0) break
+            require(out.length + n <= 6 * 1024 * 1024)
+            out.append(buf,0,n)
+          }
+          out.toString()
+        }
+      }.getOrNull()
+      val json = org.json.JSONObject.quote(text ?: "")
+      notifyJs("window.dispatchEvent(new CustomEvent('jm-import',{detail:$json}))")
+    }.start()
+  }
+  private val backupFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val text = backupText
+    backupText = null
+    if (uri != null && text != null) Thread {
+      val ok = runCatching {
+        requireNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
+      }.isSuccess
+      notifyJs("window.dispatchEvent(new CustomEvent('jm-backup',{detail:$ok}))")
+    }.start()
+  }
+  private fun privateWindow() {
+    if (prefs().getBoolean("lock",false) || prefs().getBoolean("shield",false))
+      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+  }
+  private fun cover() {
+    if (locked != null || !prefs().getBoolean("lock",false) || isFinishing) return
+    val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen)
+    dialog.setCancelable(false)
+    dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    val box = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.VERTICAL
+      gravity = android.view.Gravity.CENTER
+      setBackgroundColor(android.graphics.Color.rgb(16,18,24))
+    }
+    box.addView(android.widget.TextView(this).apply {
+      text = "JM  ·  已锁定"; textSize = 22f; setTextColor(android.graphics.Color.WHITE)
+      setPadding(0,0,0,56)
+    })
+    box.addView(android.widget.Button(this).apply {
+      text = "使用系统验证解锁"; setOnClickListener { authenticate() }
+    })
+    box.addView(android.widget.Button(this).apply {
+      text = "退出"; setOnClickListener { finish() }
+    })
+    dialog.setContentView(box)
+    locked = dialog
+    dialog.show()
+  }
+  private fun finishCheck(success: Boolean) {
+    verifying = false
+    if (success && !isFinishing && !isDestroyed) {
+      locked?.dismiss()
+      locked = null
+    }
+  }
+  @Suppress("DEPRECATION")
+  private fun authenticate() {
+    if (verifying || locked == null) return
+    verifying = true
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        val auth = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+          android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        android.hardware.biometrics.BiometricPrompt.Builder(this)
+          .setTitle("解锁 JM").setAllowedAuthenticators(auth).build()
+          .authenticate(android.os.CancellationSignal(), mainExecutor,
+            object: android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+              override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) = finishCheck(true)
+              override fun onAuthenticationError(code: Int, message: CharSequence) = finishCheck(false)
+            })
+      } else {
+        val manager = getSystemService(android.app.KeyguardManager::class.java)
+        credential.launch(requireNotNull(manager.createConfirmDeviceCredentialIntent("解锁 JM", null)))
+      }
+    } catch (_: Exception) { finishCheck(false) }
+  }
+  override fun onStart() {
+    super.onStart()
+    privateWindow()
+    cover()
+  }
+  override fun onStop() {
+    cover()
+    super.onStop()
+  }
+
   private var webViewRef: WebView? = null
   private var pickDirLauncher: ActivityResultLauncher<Uri?>? = null
 
@@ -133,6 +235,8 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    locked?.dismiss()
+    locked = null
     webViewRef = null
     super.onDestroy()
   }
@@ -145,6 +249,33 @@ class MainActivity : TauriActivity() {
   }
 
   inner class ShellBridge {
+    @JavascriptInterface
+    fun privacyOption(key: String): Boolean =
+      (key == "shield" || key == "lock") && prefs().getBoolean(key,false)
+
+    @JavascriptInterface
+    fun setPrivacyOption(key: String, value: Boolean): Boolean {
+      if (key != "shield" && key != "lock") return false
+      if (key == "lock" && value && !getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) return false
+      if (key == "lock" && locked != null) return false
+      prefs().edit().putBoolean(key,value).apply()
+      runOnUiThread { privateWindow() }
+      return true
+    }
+
+    @JavascriptInterface
+    fun readBackup() {
+      runOnUiThread { restoreFile.launch(arrayOf("application/json","text/plain","application/octet-stream")) }
+    }
+
+    @JavascriptInterface
+    fun writeBackup(text: String) {
+      runOnUiThread {
+        backupText = text
+        backupFile.launch("JM-backup.json")
+      }
+    }
+
     // ---- Theme -----------------------------------------------------------
 
     @JavascriptInterface

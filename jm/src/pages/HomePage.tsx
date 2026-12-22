@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import {allowed} from "../components/Discovery";
+import { useLibrary } from "../reading/library";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { ChevronRight, RefreshCw, Search } from "lucide-react";
@@ -176,6 +178,7 @@ export default function HomePage(props: ReadingActions & {
 }) {
   const { localProgressData, openReaderFromAid } = useRecentReading(props);
   const recent = localProgressData?.filter((p) => p.source === "jm" && p.chapterId).slice(0, 4) ?? [];
+  const library = useLibrary(props.session,true);
   const last = recent[0];
   const [promote, setPromote] = useState<unknown[] | null>(null);
   const [promoteError, setPromoteError] = useState<string>("");
@@ -261,7 +264,7 @@ export default function HomePage(props: ReadingActions & {
     [latestRaw],
   );
   const latestCards = useMemo(
-    () => (latest ?? []).map((item, idx) => normalizeLatestItem(item, idx)),
+    () => (latest ?? []).filter(item=>allowed(item)).map((item, idx) => normalizeLatestItem(item, idx)),
     [latest],
   );
   /** Category chips narrow the current feed and preserve a truthful empty state. */
@@ -288,6 +291,9 @@ export default function HomePage(props: ReadingActions & {
           <Search className="h-4 w-4" />搜索作品
         </Link>
       </header>
+      {library.count>0 && <Link to="/home/favorites?view=updates" className="flex min-h-12 items-center justify-between rounded-2xl bg-white px-4 text-sm font-medium text-accent">
+        我的追更 · {library.count} 话更新 <ChevronRight size={17}/>
+      </Link>}
       {last && (
         <div className="jm-resume flex items-center gap-4 rounded-[20px] p-4">
           <div className="relative aspect-[3/4] w-[28%] max-w-24 shrink-0 overflow-hidden rounded-xl bg-white/10">

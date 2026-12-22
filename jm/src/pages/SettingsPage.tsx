@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
+import PrivacyPanel from "../components/PrivacyPanel";
 import type { Session } from "../auth/session";
 import { refreshCachedAlbums } from "../cache/cachedAlbums";
 import {
@@ -703,6 +704,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       ) : null}
 
+      <PrivacyPanel session={props.session}/>
       <details className="jm-options rounded-lg bg-white">
         <summary>阅读设置</summary>
         <div className="hidden md:block rounded-lg bg-white p-4">

@@ -8,6 +8,8 @@ import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import Button from "../components/Button";
 import ListViewToggle from "../components/ListViewToggle";
+import SmartShelf, { NewBadge } from "../components/SmartShelf";
+import { useLibrary } from "../reading/library";
 import ShelfTabs, { useShelfColumns } from "../components/ShelfTabs";
 import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
@@ -62,6 +64,8 @@ export default function FavoritesPage(props: {
    * 于是从本子返回就掉回默认收藏夹（页码、排序同样复位）。放进 URL 后返回地址天然带参数。
    */
   const [searchParams, setSearchParams] = useSearchParams();
+  const mode = searchParams.get("view") || "online";
+  const custom = mode === "updates" || mode === "local";
   const favoriteFolderId = searchParams.get("folder")?.trim() || "0";
   const favoriteSort: FavoriteSort = searchParams.get("sort") === "mp" ? "mp" : "mr";
   const parsedPage = Number(searchParams.get("page") ?? "1");
@@ -146,7 +150,7 @@ export default function FavoritesPage(props: {
     scrollRestoredRef.current = false;
   }, [favoriteFolderId, favoriteSort, favoritePage]);
   useEffect(() => {
-    if (scrollRestoredRef.current || !favoriteData) return;
+    if (custom || scrollRestoredRef.current || !favoriteData) return;
     scrollRestoredRef.current = true;
     let saved = 0;
     try {
@@ -155,7 +159,7 @@ export default function FavoritesPage(props: {
       saved = 0;
     }
     if (saved > 0) window.scrollTo({ top: saved });
-  }, [favoriteData, favoriteFolderId, favoritePage, favoriteSort]);
+  }, [custom, favoriteData, favoriteFolderId, favoritePage, favoriteSort]);
   /**
    * Persist the scroll position while it happens, not in the unmount cleanup:
    * Android may kill the WebView without ever running that cleanup, and by the
@@ -163,6 +167,7 @@ export default function FavoritesPage(props: {
    * `pagehide` covers the ordinary "closed the app" case.
    */
   useEffect(() => {
+    if (custom) return;
     let lastWrite = 0;
     const writeScroll = () => {
       try {
@@ -192,7 +197,7 @@ export default function FavoritesPage(props: {
       window.removeEventListener("scroll", save);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [favoriteFolderId, favoritePage, favoriteSort]);
+  }, [custom, favoriteFolderId, favoritePage, favoriteSort]);
 
   const toggleFavorite = async (aid: string) => {
     if (!aid) return;
@@ -242,10 +247,12 @@ export default function FavoritesPage(props: {
         progress?.chapterId != null
           ? chapters.find((c) => String(c.id) === String(progress.chapterId))
           : null;
-      const chosen = target ?? first ?? { id: aid, sort: 1, name: "" };
+      const next = target && progress?.pageCount && progress.pageIndex === progress.pageCount
+        ? chapters[chapters.indexOf(target)+1] : undefined;
+      const chosen = next ?? target ?? first ?? { id: aid, sort: 1, name: "" };
       const chapterId = String(chosen.id ?? aid);
       const chapterTitle = formatChapterTitle(chosen);
-      const startPage = target ? progress?.pageIndex ?? 1 : 1;
+      const startPage = target && !next ? progress?.pageIndex ?? 1 : 1;
       props.onOpenReader(aid, chapterId, chapterTitle, chapters, startPage);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -484,12 +491,21 @@ export default function FavoritesPage(props: {
     );
   }, [props.session.cookies, runBatch]);
 
+  const lib = useLibrary(props.session, true);
   const selectedCount = selected.size;
   const allPageSelected = pageAids.length > 0 && pageAids.every((aid) => selected.has(aid));
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <ShelfTabs grid={viewMode === "card" ? grid : undefined} />
+      <ShelfTabs grid={!custom && viewMode === "card" ? grid : undefined} />
+      {!batchMode && <div className="flex gap-4 text-sm">
+        {[["online","收藏夹"],["local","智能书架"],["updates","追更"]].map(([value,label])=>
+          <button key={value} aria-pressed={mode===value} className={"min-h-11 border-b-2 px-1 "+(mode===value?"border-accent font-semibold text-accent":"border-transparent text-zinc-500")}
+            onClick={()=>{const params=new URLSearchParams(searchParams); if(value==="online") params.delete("view"); else params.set("view",value); setSearchParams(params,{replace:true});}}>
+            {label}{value==="updates" && lib.count>0 && <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-white">{lib.count}</span>}
+          </button>)}
+      </div>}
+      {custom ? <SmartShelf {...props} folder={favoriteFolderId} sort={favoriteSort} total={Number(favoriteData?.total)} updates={mode==="updates"} favorites={favoriteList.map((item,i)=>({aid:aidOf(item),title:titleOf(item,i)})).filter(b=>b.aid && b.aid!=="-1")}/> :
       <div className="min-w-0">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="text-xs text-zinc-500">{header}</div>
@@ -722,6 +738,7 @@ export default function FavoritesPage(props: {
                     disabled={!aid}
                   >
                     <CoverImage src={cover} alt={title} aid={aid} className="h-full w-full object-cover" />
+                    <NewBadge count={lib.books[aid]?.pending?.length}/>
                     {progress?.pageCount && progress.pageIndex ? (
                       <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
                         <span className="block h-full bg-accent" style={{ width: Math.min(100, progress.pageIndex / progress.pageCount * 100) + "%" }} />
@@ -804,6 +821,7 @@ export default function FavoritesPage(props: {
                   ) : null}
                   <div className="relative h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
                     <CoverImage src={cover} alt={title} aid={aid} className="h-full w-full object-cover" />
+                    <NewBadge count={lib.books[aid]?.pending?.length}/>
                   </div>
                   <div className="min-w-0 flex-1">
                     <button
@@ -870,7 +888,7 @@ export default function FavoritesPage(props: {
               刷新
             </button>
           </div>
-      </div>
+      </div>}
     </div>
   );
 }

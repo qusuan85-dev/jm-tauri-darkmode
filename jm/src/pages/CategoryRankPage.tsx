@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 
+import {allowed} from "../components/Discovery";
 import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
@@ -255,7 +256,7 @@ export default function CategoryRankPage(props: {
     setJumpValue(String(page));
   }, [page]);
 
-  const list: any[] = Array.isArray(currentResponse?.content) ? currentResponse.content : [];
+  const list: any[] = Array.isArray(currentResponse?.content) ? currentResponse.content.filter((item:unknown)=>allowed(item)) : [];
   const total =
     typeof currentResponse?.total === "number"
       ? currentResponse.total

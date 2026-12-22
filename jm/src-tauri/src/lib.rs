@@ -4390,6 +4390,89 @@ fn resolve_export_staging_dir(app: &tauri::AppHandle) -> Result<std::path::PathB
     Ok(dir)
 }
 
+/// Detect conservative margins on a reduced copy. The cache is never modified.
+#[tauri::command]
+async fn api_page_margins(app: tauri::AppHandle, cached: String) -> Result<[f32;4], String> {
+    static LIMIT: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    let _permit = LIMIT.get_or_init(|| tokio::sync::Semaphore::new(1))
+        .acquire().await.map_err(|e| e.to_string())?;
+    let base = std::fs::canonicalize(resolve_read_cache_dir(&app)?.join("read"))
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = std::fs::canonicalize(cached).map_err(|e|e.to_string())?;
+        if !path.starts_with(base) { return Err("无效的缓存目录".to_string()); }
+        let (w,h) = image::image_dimensions(&path).map_err(|e|e.to_string())?;
+        if w.saturating_mul(h)>24_000_000 { return Ok([0.0;4]); }
+        let im=image::open(path).map_err(|e|e.to_string())?.thumbnail(320,400).to_rgb8();
+        let (w,h)=im.dimensions();
+        let scan=|vertical:bool, reverse:bool| {
+            let (depth,length)=if vertical {(h,w)} else {(w,h)};
+            let limit=depth/8;
+            if limit<3 {return 0.0;}
+            let mut tone=None;
+            for d in 0..limit {
+                let p=if reverse {depth-1-d} else {d};
+                let mut other=0;
+                for i in 0..length {
+                    let rgb=if vertical {im.get_pixel(i,p)} else {im.get_pixel(p,i)};
+                    let white=rgb.0.iter().all(|&c| c>=245);
+                    let black=rgb.0.iter().all(|&c| c<=10);
+                    if tone.is_none() && (white||black) {tone=Some(white);}
+                    if !matches!((tone,white,black),(Some(true),true,_)|(Some(false),_,true)) {
+                        other+=1;
+                        if other>length/150 {
+                            return d.saturating_sub(1) as f32/depth as f32;
+                        }
+                    }
+                }
+            }
+            // An unbroken field may be part of the artwork.
+            0.0
+        };
+        Ok([scan(false,false),scan(true,false),scan(false,true),scan(true,true)])
+    }).await.map_err(|e|e.to_string())?
+}
+
+/// Copy a single rendered page, never the encrypted source or an arbitrary file.
+#[tauri::command]
+async fn api_save_page(
+    app: tauri::AppHandle,
+    cached: String,
+    dest: String,
+    page: u32,
+) -> Result<String, String> {
+    use std::fs::{canonicalize, File, OpenOptions};
+    let source = canonicalize(cached).map_err(|_| "图片已过期，请重新加载")?;
+    let base = canonicalize(resolve_read_cache_dir(&app)?.join("read"))
+        .map_err(|_| "找不到阅读缓存")?;
+    let extension = source.extension().and_then(|v| v.to_str()).unwrap_or("");
+    if !source.starts_with(base) || !matches!(extension, "jpg" | "png" | "webp") {
+        return Err("无效的缓存图片".into());
+    }
+    let folder = canonicalize(dest).map_err(|_| "保存目录不可用")?;
+    #[cfg(target_os = "android")]
+    if !folder.ends_with(format!("Android/data/{}/files/JM", app.config().identifier))
+    {
+        return Err("请选择应用默认目录".into());
+    }
+    #[cfg(not(target_os = "android"))]
+    if folder != canonicalize(api_export_default_dir(app).await?).map_err(|_| "目录不可用")? {
+        return Err("请选择应用默认目录".into());
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_millis();
+    let path = folder.join(format!("JM-{stamp}-p{page}.{extension}"));
+    let mut input = File::open(source).map_err(|e| e.to_string())?;
+    let mut output = OpenOptions::new().create_new(true).write(true).open(&path)
+        .map_err(|e| e.to_string())?;
+    if let Err(e) = std::io::copy(&mut input, &mut output) {
+        drop(output);
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Where exports go when the user has not picked a directory: a `JM` folder in
 /// the platform's download directory. Android overrides this through the native
 /// bridge (`getExternalFilesDir`), which needs no permission.
@@ -4854,6 +4937,8 @@ pub fn run() {
             api_image_descramble,
             api_image_descramble_file,
             api_read_cancel,
+            api_save_page,
+            api_page_margins,
             api_export_default_dir,
             api_export_album,
             api_favorites,

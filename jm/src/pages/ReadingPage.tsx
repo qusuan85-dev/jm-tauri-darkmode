@@ -1,3 +1,5 @@
+import {usePageLayout,useMargins} from "../reading/layout";
+import {privateMode} from "../settings/privacy";
 import { readStorage, writeStorage } from "../utils/storage";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -20,6 +22,8 @@ import {
   setVolumeKeyPaging,
 } from "../platform/shell";
 import { startReadingClock } from "../stats/readingClock";
+import ReaderExtras from "../components/ReaderExtras";
+import { finishChapter, shelfKey } from "../reading/library";
 import ReadingPageMenu from "./ReadingPageMenu";
 import ReadingPullContainer from "./ReadingPullContainer";
 import {
@@ -43,7 +47,7 @@ type LoadInfoStats = {
   errors: number;
 };
 
-type ProcessedMap = Record<number, { url?: string; error?: string; retries?: number }>;
+type ProcessedMap = Record<number, { url?: string; cached?: string; error?: string; retries?: number }>;
 
 type Ref<T> = { current: T };
 
@@ -349,9 +353,9 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
           const retries = props.processedRef.current[idx]?.retries;
           props.processedRef.current = {
             ...props.processedRef.current,
-            [idx]: { url: objectUrl, retries },
+            [idx]: { url: objectUrl, cached:fileOrUrl, retries },
           };
-          props.setProcessed((prev) => ({ ...prev, [idx]: { url: objectUrl, retries } }));
+          props.setProcessed((prev) => ({ ...prev, [idx]: { url: objectUrl, cached:fileOrUrl, retries } }));
           shouldRampUp = true;
         } catch (e) {
           if (gen !== props.genRef.current) return;
@@ -425,7 +429,8 @@ type ChapterMeta = {
   chapterName: string;
 };
 
-type ReadingImageListProps = {
+type PageLayout={spread:boolean;trim:boolean;rtl:boolean};
+type ReadingImageListProps = PageLayout & {
   aid: string;
   chapterId: string;
   readTitle?: string;
@@ -454,6 +459,7 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     listRef,
     windowRange,
     currentPage,
+    column,
     setItemBaseHeights,
     heightPrefix,
     totalHeight,
@@ -465,6 +471,7 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     startPage: props.startPage,
     imagesLength: props.images.length,
     effectiveScale: props.effectiveScale,
+    spread:props.spread,
     defaultItemHeight: props.defaultItemHeight,
     itemGap: props.itemGap,
     single: props.single,
@@ -486,12 +493,24 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     return () => { ref.current = null; };
   }, [heightPrefix, listRef, props.images.length, props.seekRef]);
 
-  const previousGap = useRef(props.itemGap);
-  useLayoutEffect(() => {
-    const change = props.itemGap - previousGap.current;
-    previousGap.current = props.itemGap;
-    if (change && props.seekRef) window.scrollBy(0, change * (currentPage - 1));
-  }, [currentPage, props.itemGap, props.seekRef]);
+  // A resize can change the number of columns and then the column width in
+  // separate renders. Anchor by logical page before the next scroll sample.
+  const previousLayout = useRef({spread:props.spread,column,heightPrefix});
+  useLayoutEffect(()=>{
+    const prev=previousLayout.current;
+    previousLayout.current={spread:props.spread,column,heightPrefix};
+    if(!props.seekRef || !column || !prev.column || heightPrefix.length<2 ||
+       prev.heightPrefix.length!==heightPrefix.length)return;
+    const page=props.pageIndexRef.current ?? props.startPage ?? currentPage;
+    const index=Math.min(Math.max(0,page-1),heightPrefix.length-2);
+    if(prev.spread!==props.spread || column!==prev.column){
+      if(index>0)props.seekRef.current?.(page);
+      return;
+    }
+    // Measured ratios, trimming, zoom and spacing can also shift all earlier rows.
+    const delta=heightPrefix[index]-prev.heightPrefix[index];
+    if(delta && props.pageIndexRef.current)window.scrollBy(0,delta);
+  },[props.spread,column,heightPrefix,props.seekRef,props.pageIndexRef,props.startPage,currentPage]);
 
   useEffect(() => {
     props.onPageChange(currentPage);
@@ -515,16 +534,17 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
 
   return (
     <div className="flex flex-col">
-      <div ref={listRef}>
-        <div style={{ height: `${heightPrefix[windowRange.start] ?? 0}px` }} />
+      <div ref={listRef} data-spread={props.spread} style={props.spread?{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",columnGap:"4px",direction:props.rtl?"rtl":"ltr"}:undefined}>
+        <div style={{ gridColumn:"1/-1",height: `${heightPrefix[windowRange.start] ?? 0}px` }} />
         {props.images.slice(windowRange.start, windowRange.end).map((img, offset) => {
           const idx = windowRange.start + offset;
           const done = props.processed[idx];
           const isQueued = !done?.url && !done?.error && !props.inflightSet.has(idx);
-          const height = heightPrefix[idx + 1] - heightPrefix[idx] - props.itemGap;
+          const row=props.spread?idx-idx%2:idx;
+          const height = heightPrefix[Math.min(props.images.length,row+(props.spread?2:1))] - heightPrefix[row] - props.itemGap;
           const num = props.segmentNums?.[idx] ?? 0;
           return (
-            <div key={`${idx}-${img.url}`} style={{ paddingBottom: `${props.itemGap}px` }}>
+            <div key={`${idx}-${img.url}`} data-reader-page={idx+1} data-cached={done?.cached} style={{ paddingBottom: `${props.itemGap}px` }}>
               <ProcessedImage
                 src={img.url}
                 num={num}
@@ -533,6 +553,7 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
                 height={height}
                 onRetry={props.onRetry}
                 onMeasured={handleMeasured}
+                trimPath={props.trim?done?.cached:undefined}
                 processedUrl={props.processed[idx]?.url}
                 error={props.processed[idx]?.error}
                 retries={props.processed[idx]?.retries}
@@ -543,6 +564,7 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
         })}
         <div
           style={{
+            gridColumn:"1/-1",
             height: `${Math.max(0, totalHeight - (heightPrefix[windowRange.end] ?? 0))}px`,
           }}
         />
@@ -609,10 +631,17 @@ function ProcessedImage(props: {
   onRetry: (index: number) => void;
   onMeasured: (index: number, height: number) => void;
   processedUrl?: string;
+  trimPath?:string;
   error?: string;
   retries?: number;
   isQueued: boolean;
 }) {
+  const [left,top,right,bottom]=useMargins(props.trimPath);
+  const [ratio,setRatio]=useState(0);
+  const cropped=ratio*(1-top-bottom)/(1-left-right);
+  useLayoutEffect(()=>{
+    if(cropped)props.onMeasured(props.index,cropped);
+  },[cropped,props.index,props.onMeasured]);
   const ref = useRef<HTMLDivElement | null>(null);
   const containerClass = props.error
     ? "relative w-full overflow-hidden rounded-md border border-zinc-200 bg-white"
@@ -661,7 +690,9 @@ function ProcessedImage(props: {
     // desktop drag (`-webkit-touch-callout` is ignored there). Taps still reach
     // the container that owns the menu toggle.
     <div ref={ref} className={containerClass} style={containerStyle}>
+      <div className="absolute inset-x-0 top-1/2 mx-auto -translate-y-1/2 overflow-hidden" style={cropped?{width:Math.round(props.height/cropped),maxWidth:"100%",aspectRatio:String(1/cropped)}:{height:"100%"}}>
       <img
+        style={ratio?{position:"absolute",maxWidth:"none",width:100/(1-left-right)+"%",height:100/(1-top-bottom)+"%",left:-100*left/(1-left-right)+"%",top:-100*top/(1-top-bottom)+"%"}:undefined}
         src={props.processedUrl}
         loading="lazy"
         decoding="async"
@@ -672,13 +703,11 @@ function ProcessedImage(props: {
         onLoad={(e) => {
           const img = e.currentTarget;
           if (img.naturalWidth && img.naturalHeight) {
-            const ratio = img.naturalHeight / img.naturalWidth;
-            const width = ref.current?.clientWidth ?? img.clientWidth;
-            const next = Math.max(1, Math.round(width * ratio));
-            if (next !== props.height) props.onMeasured(props.index, next);
+            setRatio(img.naturalHeight/img.naturalWidth);
           }
         }}
       />
+      </div>
     </div>
   );
 }
@@ -887,6 +916,7 @@ function useChapterLoad(params: {
 }
 
 function useReadingWindow(params: {
+  spread:boolean;
   aid: string;
   readTitle?: string;
   coverUrl?: string;
@@ -908,6 +938,16 @@ function useReadingWindow(params: {
   }));
   const [currentPage, setCurrentPage] = useState(1);
   const [isViewportActive, setIsViewportActive] = useState(false);
+  const [column,setColumn]=useState(0);
+  useLayoutEffect(()=>{
+    const el=listRef.current;
+    if(!el)return;
+    const resize=()=>setColumn(params.spread?(el.clientWidth-4)/2:el.clientWidth);
+    resize();
+    const watcher=new ResizeObserver(resize);
+    watcher.observe(el);
+    return ()=>watcher.disconnect();
+  },[params.spread]);
   const [itemBaseHeights, setItemBaseHeights] = useState<Record<number, number>>({});
   const savePageTimerRef = useRef<number | null>(null);
   /**
@@ -923,19 +963,22 @@ function useReadingWindow(params: {
   const heightPrefix = useMemo(() => {
     const prefix = new Array(params.imagesLength + 1);
     prefix[0] = 0;
-    // Height of a page whose real height is not measured yet. Reusing the last
-    // measured page beats the caller's flat guess, which is calibrated for a
-    // ~700px-wide desktop column: on a phone that overshoots by ~2x, so every
-    // placeholder that got its real height collapsed at once while scrolling.
-    const measured = Object.values(itemBaseHeights);
-    const fallback = measured.length > 0 ? measured[measured.length - 1] : params.defaultItemHeight;
-    for (let i = 0; i < params.imagesLength; i += 1) {
-      const base = itemBaseHeights[i] ?? fallback;
-      const scaled = Math.max(1, Math.round(base * params.effectiveScale));
-      prefix[i + 1] = prefix[i] + scaled + params.itemGap;
+    // Both pages of a spread share a scroll offset. Store aspect ratios
+    // instead of pixels so rotation does not invalidate prior measurements.
+    const width=column || params.defaultItemHeight/1.5/(params.spread?2:1);
+    const stride=params.spread?2:1;
+    const ratios=Object.values(itemBaseHeights);
+    const fallback=ratios[ratios.length-1]||1.5;
+    for(let i=0;i<params.imagesLength;i+=stride){
+      let ratio=itemBaseHeights[i]??fallback;
+      if(params.spread && i+1<params.imagesLength){
+        ratio=Math.max(ratio,itemBaseHeights[i+1]??fallback);
+        prefix[i+1]=prefix[i];
+      }
+      prefix[Math.min(i+stride,params.imagesLength)]=prefix[i]+Math.max(1,Math.round(width*ratio*params.effectiveScale))+params.itemGap;
     }
     return prefix;
-  }, [itemBaseHeights, params.defaultItemHeight, params.effectiveScale, params.imagesLength, params.itemGap]);
+  },[column,itemBaseHeights,params.defaultItemHeight,params.imagesLength,params.itemGap,params.effectiveScale,params.spread]);
 
   const totalHeight = heightPrefix[params.imagesLength] ?? 0;
 
@@ -970,7 +1013,10 @@ function useReadingWindow(params: {
         const viewportH = window.innerHeight;
         const visibleTop = Math.max(0, y - listTop);
         const visibleBottom = visibleTop + viewportH;
-        const listBottom = listTop + totalHeight;
+        // A cached page may already have shrunk in the DOM while this frame
+        // still holds its old estimated height. Only the actual box can own
+        // the viewport; using the estimate can activate two chapters at once.
+        const listBottom = listTop + rect.height;
         const viewportCenter = y + viewportH / 2;
         const active = params.single || (viewportCenter >= listTop && viewportCenter < listBottom);
         const becameActive = active && !viewportActiveRef.current;
@@ -991,15 +1037,19 @@ function useReadingWindow(params: {
           return Math.min(total - 1, Math.max(0, lo));
         };
 
-        const startIdx = findIndex(visibleTop);
+        const startIdx = params.spread?2*Math.floor(findIndex(visibleTop)/2):findIndex(visibleTop);
         const endIdx = findIndex(visibleBottom);
         let start = Math.max(0, startIdx - params.overscan);
         let end = Math.min(total, endIdx + params.overscan + 1);
+        if(params.spread){start-=start%2;end=Math.min(total,end+end%2)}
         if (end <= start) end = Math.min(total, start + 1);
         setWindowRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
 
         const atEnd = y > 0 && y + viewportH >= listBottom - 1;
-        const nextPage = atEnd ? total : startIdx + 1;
+        // Prefer the next spread when the previous one only leaves a thin strip.
+        const row = params.spread && heightPrefix[startIdx+2] - visibleTop < Math.min(70,viewportH*0.1)
+          && startIdx+2<total ? startIdx+2 : startIdx;
+        const nextPage = atEnd ? total : row + 1;
         if (active && (becameActive || nextPage !== params.pageIndexRef.current)) {
           params.pageIndexRef.current = nextPage;
           setCurrentPage(nextPage);
@@ -1017,6 +1067,8 @@ function useReadingWindow(params: {
             pageCount: total,
           };
           pendingPageWriteRef.current = () => {
+            // An adjacent segment may still have a debounced write queued.
+            if (privateMode() || (!params.single && !viewportActiveRef.current)) return;
             try {
               upsertReadProgress(entry);
               void (async () => {
@@ -1058,6 +1110,7 @@ function useReadingWindow(params: {
     params.coverUrl,
     params.imagesLength,
     params.overscan,
+    params.spread,
     params.single,
     params.pageIndexRef,
     params.readTitle,
@@ -1102,6 +1155,7 @@ function useReadingWindow(params: {
     listRef,
     windowRange,
     currentPage,
+    column,
     setItemBaseHeights,
     heightPrefix,
     totalHeight,
@@ -1120,6 +1174,7 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
   session: Session;
   aid: string;
   adapter: ReadingAdapter;
+  layout:PageLayout;
   chapterItem: ChapterNavItem;
   startPage?: number;
   readTitle: string;
@@ -1313,6 +1368,7 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
       ) : null}
 
       <ReadingImageList
+        {...props.layout}
         aid={props.aid}
         chapterId={chapterId}
         readTitle={props.readTitle}
@@ -1351,7 +1407,7 @@ export default function ReadingPage(props: {
   adapter?: ReadingAdapter;
   onBack: () => void;
   onGoHome: () => void;
-  onOpenChapter: (chapterId: string, chapterTitle: string) => void;
+  onOpenChapter: (chapterId: string, chapterTitle: string, page?: number) => void;
 }) {
   const {
     wheelMultiplierRef,
@@ -1379,6 +1435,7 @@ export default function ReadingPage(props: {
     const value = Number(readStorage("jm_reader_gap"));
     return [4, 8, 16, 24].includes(value) ? value : 0;
   });
+  const layout=usePageLayout();
   const [rtl, setRtl] = useState(() => readStorage("jm_reader_rtl") === "1");
   const seekRef = useRef<((page: number) => void) | null>(null);
   useEffect(() => {
@@ -1501,13 +1558,22 @@ export default function ReadingPage(props: {
     if (!before.length) return;
     const height = () => before.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0);
     let last = height();
-    const observer = new ResizeObserver(() => {
+    const compensate = () => {
       const next = height();
-      if (Math.abs(next - last) >= 1) window.scrollBy(0, next - last);
-      last = next;
+      if (Math.abs(next - last) >= 1) {
+        window.scrollBy(0, next - last);
+        last = next;
+      }
+    };
+    // A newly inserted segment can expand before the next animation frame.
+    // Restore the anchor before viewport sampling attributes the page to it.
+    const mutations = new MutationObserver(compensate);
+    const observer = new ResizeObserver(compensate);
+    before.forEach((el) => {
+      mutations.observe(el, {childList:true, subtree:true, attributes:true, attributeFilter:["style"]});
+      observer.observe(el);
     });
-    before.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    return () => { mutations.disconnect(); observer.disconnect(); };
   }, [activeActivity.chapterId, continuousReading, segmentIndices]);
 
   const routeKey = props.aid + "\u0000" + props.chapterId + "\u0000" + chapterSignature;
@@ -1692,6 +1758,21 @@ export default function ReadingPage(props: {
   );
   const coverUrl = useMemo(() => adapter.coverUrl(rootAid), [adapter, rootAid]);
 
+  const bookmarkJump = useRef<{chapterId:string;page:number}|null>(null);
+  useEffect(()=>{
+    const jump=bookmarkJump.current;
+    if (jump && activeActivity.chapterId===jump.chapterId && activeActivity.total && seekRef.current) {
+      bookmarkJump.current=null;
+      seekRef.current(jump.page);
+    }
+  },[activeActivity]);
+  const libraryKey = shelfKey(props.session);
+  useEffect(() => {
+    if (!privateMode() && activeActivity.total > 0 && activeActivity.page === activeActivity.total) {
+      finishChapter(libraryKey, {aid:rootAid,title:localFavTitle}, activeActivity.chapterId, sortedChapters);
+    }
+  }, [libraryKey, rootAid, localFavTitle, activeActivity, sortedChapters]);
+
   const handleGoHome = useCallback(() => {
     leavingRef.current = true;
     cancelRegisteredReads();
@@ -1750,6 +1831,7 @@ export default function ReadingPage(props: {
    * 具体取舍见 src/stats/readingClock.ts。
    */
   useEffect(() => {
+    if(privateMode()) return;
     const clock = startReadingClock(props.aid, activeActivity.chapterId);
     return () => clock.stop();
   }, [props.aid, activeActivity.chapterId]);
@@ -1799,7 +1881,7 @@ export default function ReadingPage(props: {
    */
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || isEditingKeyTarget(event.target)) return;
+      if (document.querySelector("dialog[data-reader-tools][open]") || event.defaultPrevented || event.isComposing || isEditingKeyTarget(event.target)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         triggerMenu();
@@ -1880,9 +1962,21 @@ export default function ReadingPage(props: {
         }
       }}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-[900px] flex-col gap-4">
+      <div className={"mx-auto flex w-full min-w-0 flex-col gap-4 "+(layout.spread?"max-w-[1440px]":"max-w-[900px]")}>
         {brightness < 100 && <div data-reader-dimmer className="pointer-events-none fixed inset-0 z-30 bg-black" style={{ opacity: 1 - brightness / 100 }} />}
-        <ReadingPageMenu
+        <ReadingPageMenu layout={layout}
+          extras={<ReaderExtras key={rootAid} storageKey={libraryKey+":marks:"+rootAid}
+            current={activeActivity} chapters={sortedChapters} visible={headerVisible}
+            close={()=>setHeaderVisible(false)}
+            jump={m=>{
+              if(m.chapterId===activeActivity.chapterId) seekRef.current?.(m.page);
+              else if (continuousReading && sortedChapters.some(c=>String(c.id)===m.chapterId)){
+                bookmarkJump.current=m;
+                const section=sectionRefs.current.get(m.chapterId);
+                if(section) section.scrollIntoView({behavior:"instant",block:"start"});
+                else handleOpenChapter(m.chapterId,m.chapterTitle);
+              } else props.onOpenChapter(m.chapterId,m.chapterTitle,m.page);
+            }}/>}
           page={activeActivity.page}
           total={activeActivity.total}
           onSeek={(page) => seekRef.current?.(page)}
@@ -1924,6 +2018,7 @@ export default function ReadingPage(props: {
           const chapterId = toNavigationId(chapterItem.id);
           return (
             <ReadingChapterSegment
+              layout={{spread:layout.spread,trim:layout.trim,rtl}}
               key={chapterId}
               session={props.session}
               aid={props.aid}

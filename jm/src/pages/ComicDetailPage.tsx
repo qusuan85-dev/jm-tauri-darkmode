@@ -3,9 +3,12 @@ import type { ReactNode } from "react";
 import useSWR from "swr";
 import { ArrowLeft, BookOpen, Download, FolderDown, Loader2, X } from "lucide-react";
 
+import { Related } from "../components/Discovery";
+import { BookActions } from "../components/SmartShelf";
 import type { Session } from "../auth/session";
+import { privateMode } from "../settings/privacy";
 import { isAuthExpiredError } from "../auth/errors";
-import { refreshCachedAlbums } from "../cache/cachedAlbums";
+import { useDownloads } from "../cache/downloads";
 import Button from "../components/Button";
 import { useToast } from "../components/Toast";
 import { getImgBase } from "../config/endpoints";
@@ -245,8 +248,7 @@ export default function ComicDetailPage(props: {
   const [progress, setProgress] = useState<ReadProgress | null>(() => getReadProgress("jm", props.aid));
   const [comicPageCount, setComicPageCount] = useState<number | null>(null);
   const [comicPageLoading, setComicPageLoading] = useState(false);
-  const [cacheDownloading, setCacheDownloading] = useState(false);
-  const [cacheProgress, setCacheProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+  const downloads=useDownloads(props.session);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportImages, setExportImages] = useState(true);
@@ -460,7 +462,7 @@ export default function ComicDetailPage(props: {
   }, [commentList.length, commentPageSize]);
 
   useEffect(() => {
-    if (!album || !rootAid) return;
+    if (!album || !rootAid || privateMode()) return;
     try {
       const result = coalesceReadProgress("jm", rootAid, readingWork.aliases, {
         title: album.name,
@@ -529,10 +531,11 @@ export default function ComicDetailPage(props: {
   }, [openChapter, progress?.pageIndex, progressChapter]);
 
   const startOrResumeReading = useCallback(() => {
-    const chapter = progressChapter ?? chapters[0];
-    if (!chapter) return;
-    openChapter(chapter, progressChapter ? progress?.pageIndex ?? 1 : 1);
-  }, [chapters, openChapter, progress?.pageIndex, progressChapter]);
+    const next = progressChapter && progress?.pageCount && progress.pageIndex === progress.pageCount
+      ? chapters[chapters.indexOf(progressChapter)+1] : undefined;
+    const chapter = next ?? progressChapter ?? chapters[0];
+    if (chapter) openChapter(chapter, next || !progressChapter ? 1 : progress?.pageIndex ?? 1);
+  }, [chapters, openChapter, progress, progressChapter]);
 
   const clearProgress = useCallback(() => {
     try {
@@ -650,34 +653,13 @@ export default function ComicDetailPage(props: {
     }
   }, [loadFavoriteFolders, newFavFolderName, props.onAuthExpired, props.session.cookies, showToast]);
 
-  const cacheAll = useCallback(async () => {
-    if (!album || chapters.length === 0) return;
-    setCacheDownloading(true);
-    setCacheProgress({ done: 0, total: 0, failed: 0 });
-    try {
-      // Downloading is the adapter's job: it decrypts each page while storing it.
-      const result = await adapter.cacheAll({
-        aid: rootAid,
-        series: chapters,
-        onProgress: (next) => setCacheProgress(next),
-      });
-      await adapter.refreshCacheIndex();
-      void refreshCachedAlbums();
-      showToast({
-        ok: result.failed === 0,
-        text: result.failed === 0 ? "缓存下载完成" : `缓存完成，失败 ${result.failed} 张`,
-      });
-    } catch (e) {
-      if (isAuthExpiredError(e)) {
-        props.onAuthExpired();
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast({ ok: false, text: `缓存失败：${msg}` });
-    } finally {
-      setCacheDownloading(false);
-    }
-  }, [album, chapters, coverUrl, props.onAuthExpired, props.session.cookies, rootAid, showToast]);
+  const cacheProgress=downloads.jobs.find(j=>j.aid===rootAid);
+  const cacheDownloading=cacheProgress?.state==="排队中"||cacheProgress?.state==="下载中";
+  function cacheAll(){
+    if(!album||!chapters.length)return;
+    downloads.queue.add(props.session,rootAid,title,chapters,adapter);
+    showToast({ok:true,text:"已加入下载任务，前往书架 · 已缓存管理"});
+  }
 
   // Destination shown in the export panel.
   useEffect(() => {
@@ -996,6 +978,10 @@ export default function ComicDetailPage(props: {
             </Button>
           </div>
         </div>
+
+        {album && <BookActions session={props.session} book={{aid:rootAid,title}} chapters={chapters}/>}
+
+        {album && <Related key={rootAid} session={props.session} authors={authorList} tags={tags} aid={rootAid}/>}
 
         {/* 数据条 — 原来「点赞：/浏览：/评论：」是三行前缀标签，得逐行读才知道
             在说什么；提成三个数字之后一眼就能扫到。 */}
