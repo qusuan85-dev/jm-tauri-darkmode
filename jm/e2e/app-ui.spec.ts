@@ -615,7 +615,7 @@ test("签到页的自动打卡开关会持久化，侧边栏也能进入签到",
   await expect(page.getByRole("checkbox")).toBeChecked();
 });
 
-test("手机端底部导航有签到入口", async ({ page }) => {
+test("手机端我的页面有签到入口", async ({ page }) => {
   await installTauriMock(page);
   await page.setViewportSize({ width: 412, height: 915 });
 
@@ -623,10 +623,11 @@ test("手机端底部导航有签到入口", async ({ page }) => {
 
   const bottomNav = page.locator(".mobile-bottom-nav");
   await expect(bottomNav).toBeVisible();
-  await expect(bottomNav.getByText("签到", { exact: true })).toBeVisible();
+  await expect(bottomNav.getByText("我的", { exact: true })).toBeVisible();
   await shot(page, "daily-bottom-nav");
 
-  await bottomNav.getByText("签到", { exact: true }).click();
+  await bottomNav.getByText("我的", { exact: true }).click();
+  await page.getByRole("link", { name: /每日签到/ }).click();
   await expect(page).toHaveURL(/\/#\/home\/daily$/);
 });
 

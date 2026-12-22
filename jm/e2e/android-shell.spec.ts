@@ -303,14 +303,14 @@ test("没有原生桥时这些改动完全惰性（桌面 / 浏览器）", async
   expect(await style(page, ".jm-status-scrim", "height")).toBe("0px");
   expect(await style(page, ".mobile-bottom-nav", "bottom")).toBe("8px"); // 0 + 0.5rem
 
-  // Android-only switches are not offered, and the compact field size stays.
+  // Android-only switches are not offered, and the search field stays legible.
   await page.goto("/#/home/settings");
   await expect(page.getByRole("checkbox", { name: /音量键翻页/ })).toHaveCount(0);
 
   await page.goto("/#/home/search");
   const input = searchInput(page);
   await expect(input).toBeVisible();
-  expect(await input.evaluate((el) => getComputedStyle(el).fontSize)).toBe("13px");
+  expect(await input.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");
 });
 
 test("触摸端点击目标：列表/卡片切换按钮不低于 36px", async ({ page }) => {

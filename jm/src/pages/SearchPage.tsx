@@ -7,7 +7,7 @@ import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
-import PageHeader from "../components/PageHeader";
+
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { createSearchAdapter } from "../sources/searchAdapter";
 import type { SearchAdapter } from "../sources/searchAdapter";
@@ -313,7 +313,7 @@ export default function SearchPage(props: {
       if (isAuthExpiredError(err)) {
         props.onAuthExpired();
       } else {
-        setErrorText(err instanceof Error ? err.message : String(err));
+        setErrorText((err instanceof Error ? err.message : String(err)) || "搜索失败，请重试");
       }
     } finally {
       inFlightRef.current.delete(requestKey);
@@ -380,10 +380,10 @@ export default function SearchPage(props: {
   // Kick off the first request for a query that has no results yet (new search,
   // or a restored state whose first request failed).
   useEffect(() => {
-    if (!committedQuery || loading || exhausted) return;
+    if (!committedQuery || loading || exhausted || errorText) return;
     if (loadedPages > 0 || items.length > 0) return;
     void loadMore();
-  }, [committedQuery, exhausted, items.length, loadMore, loadedPages, loading]);
+  }, [committedQuery, errorText, exhausted, items.length, loadMore, loadedPages, loading]);
 
   // Mirror the current session into the URL so it stays meaningful (and so a
   // deep link / reload lands on the same search).
@@ -409,6 +409,13 @@ export default function SearchPage(props: {
    * both feed this latch: either signal can be delayed or missed while results
    * reflow, but the latch prevents one gesture from revealing several batches.
    */
+  useLayoutEffect(() => {
+    const el = scrollSentinelRef.current;
+    if (el && el.getBoundingClientRect().top > window.innerHeight + SENTINEL_MARGIN_PX) {
+      autoLoadArmedRef.current = true;
+    }
+  }, [list.length, viewMode]);
+
   const tryAutoLoad = useCallback(() => {
     const el = scrollSentinelRef.current;
     if (!el) return;
@@ -456,32 +463,12 @@ export default function SearchPage(props: {
     return () => io.disconnect();
   }, [list.length > 0, tryAutoLoad]);
 
-  // Restore the outgoing scroll offset once the restored results are laid out.
-  //
-  // `scrollYRef` is seeded with the cached offset and the scroll listener stays
-  // muted until the restore has been applied, so nothing can overwrite the
-  // remembered position with the 0 the fresh page starts at. The effect is
-  // deliberately re-entrant: StrictMode mounts, unmounts and mounts again, and
-  // its first cleanup cancels the pending frame.
-  useEffect(() => {
-    if (!pendingRestore) return;
-    let cancelled = false;
-    let raf2 = 0;
-    const apply = () => {
-      if (cancelled) return;
-      window.scrollTo({ top: initial.scrollY, behavior: "auto" as ScrollBehavior });
-      scrollYRef.current = window.scrollY;
-      scrollReadyRef.current = true;
-    };
-    const raf1 = requestAnimationFrame(() => {
-      apply();
-      raf2 = requestAnimationFrame(apply);
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
+  // Cover boxes have fixed aspect ratios. Restore before paint, so a late
+  // animation frame cannot override a subsequent user scroll.
+  useLayoutEffect(() => {
+    if (pendingRestore) window.scrollTo(0, initial.scrollY);
+    scrollYRef.current = window.scrollY;
+    scrollReadyRef.current = true;
   }, [initial.scrollY, pendingRestore]);
 
   // Persist the session (including the live scroll offset) so switching to
@@ -511,6 +498,7 @@ export default function SearchPage(props: {
     const onScroll = () => {
       if (!scrollReadyRef.current) return;
       scrollYRef.current = window.scrollY;
+      stateRef.current.scrollY = scrollYRef.current;
       const now = Date.now();
       if (now - lastPersistRef.current < 1000) return;
       lastPersistRef.current = now;
@@ -528,7 +516,6 @@ export default function SearchPage(props: {
     window.addEventListener("pagehide", persist);
     document.addEventListener("visibilitychange", persist);
     return () => {
-      persist();
       window.removeEventListener("pagehide", persist);
       document.removeEventListener("visibilitychange", persist);
     };
@@ -540,6 +527,7 @@ export default function SearchPage(props: {
   useLayoutEffect(() => {
     return () => {
       if (!scrollReadyRef.current) return;
+      scrollReadyRef.current = false;
       saveState({ ...stateRef.current, scrollY: window.scrollY });
     };
   }, []);
@@ -564,19 +552,9 @@ export default function SearchPage(props: {
   }, [searchSort, setSearchParams]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader eyebrow="JM · 检索" title="搜索" />
-      <div className="font-mono text-[11px] tracking-wide text-zinc-500">
-        搜索 ·{" "}
-        {committedQuery
-          ? `${total != null ? `共 ${String(total)} 条 · ` : ""}已加载 ${list.length}${
-              loadedPages > 0 ? ` · 第 ${loadedPages} 页` : ""
-            }`
-          : "输入关键词或 AID 开始检索"}
-      </div>
-
-      <div className="rounded-lg border border-zinc-200 bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">条件</div>
+    <div className="jm-search flex min-w-0 flex-col gap-2">
+      <h1 className="sr-only">搜索</h1>
+      <div className="sticky top-[var(--safe-area-top)] z-20 bg-zinc-100 py-1">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -586,7 +564,7 @@ export default function SearchPage(props: {
               // return. Kept as `type="text"`: `type="search"` would change the
               // field's ARIA role (searchbox) for no extra phone benefit.
               enterKeyHint="search"
-              className="h-9 w-full rounded-pill border border-zinc-300 pl-10 pr-3.5 text-[13px]"
+              className="h-11 w-full rounded-pill border border-zinc-200 bg-white pl-10 pr-3.5 text-base"
               placeholder={adapter.placeholder}
               value={queryInput}
               onFocus={() => {
@@ -627,7 +605,7 @@ export default function SearchPage(props: {
             {historyOpen ? (
               <div
                 ref={dropdownRef}
-                className="glass absolute left-0 right-0 top-10 z-20 max-h-[280px] overflow-auto rounded-xl"
+                className="glass absolute left-0 right-0 top-12 z-20 max-h-[280px] overflow-auto rounded-xl"
               >
                 <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 text-xs text-zinc-600">
                   <div>搜索记录</div>
@@ -685,7 +663,7 @@ export default function SearchPage(props: {
           </div>
           <button
             type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+            className="h-11 rounded-pill bg-accent px-4 text-sm text-accent-fg disabled:opacity-60"
             onClick={() => void runSearch()}
             disabled={!queryInput.trim()}
           >
@@ -695,7 +673,7 @@ export default function SearchPage(props: {
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select
-            className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            className="h-11 rounded-md border-0 bg-white px-1 text-xs"
             value={searchSort}
             aria-label="排序方式"
             onChange={(e) => {
@@ -715,10 +693,10 @@ export default function SearchPage(props: {
               </option>
             ))}
           </select>
-          <label className="flex h-9 items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-700">
-            <span className="whitespace-nowrap text-xs text-zinc-500">每次加载</span>
+          <label className="flex h-11 items-center text-sm text-zinc-700">
+            <span className="sr-only">每次加载</span>
             <select
-              className="h-7 rounded border-0 bg-transparent text-sm"
+              className="h-11 rounded-md border-0 bg-white px-1 text-xs"
               value={String(batchSize)}
               aria-label="每次加载结果数"
               onChange={(e) => setBatchSize(Number(e.currentTarget.value) || DEFAULT_BATCH_SIZE)}
@@ -730,30 +708,17 @@ export default function SearchPage(props: {
               ))}
             </select>
           </label>
+          <div className="ml-auto"><ListViewToggle value={viewMode} onChange={setViewMode} /></div>
         </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => void loadMore()}
-            disabled={loading || !canLoadMore}
-          >
-            加载更多
-          </button>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
-            onClick={clearResults}
-            disabled={!committedQuery && !items.length}
-          >
-            清空结果
-          </button>
-          <div className="text-sm text-zinc-600">
-            {loading ? "加载中…" : exhausted && committedQuery ? "已全部加载" : ""}
+      </div>
+      <div>
+        {committedQuery && (
+          <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+            <span role="status">{total != null ? `共 ${total} 条 · ` : ""}已加载 {list.length}{loading ? " · 加载中…" : ""}</span>
+            {canLoadMore && !errorText && <button type="button" disabled={loading} className="ml-auto min-h-11 shrink-0 text-accent" onClick={() => void loadMore()}>加载更多</button>}
+            <button type="button" className="min-h-11 shrink-0" onClick={clearResults}>清空结果</button>
           </div>
-        </div>
-
+        )}
         {errorText ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             <span className="min-w-0 flex-1">{errorText}</span>
@@ -769,12 +734,8 @@ export default function SearchPage(props: {
         ) : null}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4">
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-zinc-900">
-          <div>结果</div>
-          <ListViewToggle value={viewMode} onChange={setViewMode} />
-        </div>
-        {!list.length && !loading ? (
+      <div className="min-w-0">
+        {!list.length && !loading && !errorText ? (
           <EmptyState
             compact
             title="暂无结果"
@@ -786,7 +747,7 @@ export default function SearchPage(props: {
           />
         ) : viewMode === "card" ? (
           <div className="mt-3">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 min-[360px]:grid-cols-3">
               {list.map((item, idx) => {
                 const aid = adapter.itemId(item);
                 const title = adapter.itemTitle(item) || `搜索结果 ${idx + 1}`;
@@ -808,7 +769,7 @@ export default function SearchPage(props: {
                     <div className="flex flex-1 flex-col gap-1 p-2">
                       <button
                         type="button"
-                        className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="relative z-10 line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
                         onClick={() => openResult(item)}
                         disabled={!aid}
                       >
@@ -841,7 +802,7 @@ export default function SearchPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-md border border-zinc-200 bg-surface px-3 py-2"
+                  className="relative flex items-center justify-between gap-3 border-b border-zinc-200 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <div className="relative h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
@@ -850,7 +811,7 @@ export default function SearchPage(props: {
                     <div className="min-w-0">
                       <button
                         type="button"
-                        className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="relative z-10 line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
                         onClick={() => openResult(item)}
                         disabled={!aid}
                       >
@@ -865,11 +826,11 @@ export default function SearchPage(props: {
                   </div>
                   <button
                     type="button"
-                    className="h-8 flex-none rounded-md border border-zinc-200 bg-surface px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                    className="flex-none px-2 text-sm text-zinc-500 after:absolute after:inset-0 disabled:opacity-60"
                     onClick={() => openResult(item)}
                     disabled={!aid}
                   >
-                    详情
+                    <span className="sr-only">详情</span><span aria-hidden="true">›</span>
                   </button>
                 </div>
               );
@@ -886,10 +847,10 @@ export default function SearchPage(props: {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   正在加载更多…
                 </>
-              ) : exhausted ? (
+              ) : !canLoadMore ? (
                 <span>已经到底了 · 共 {list.length} 条</span>
               ) : (
-                <span>继续下滑自动加载下一批（每次 {batchSize} 条）</span>
+                <span>继续下滑加载更多</span>
               )}
             </div>
           </>

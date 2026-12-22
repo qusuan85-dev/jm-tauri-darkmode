@@ -8,7 +8,7 @@ import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import Button from "../components/Button";
 import ListViewToggle from "../components/ListViewToggle";
-import ShelfTabs from "../components/ShelfTabs";
+import ShelfTabs, { useShelfColumns } from "../components/ShelfTabs";
 import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
 import { getImgBase } from "../config/endpoints";
@@ -52,6 +52,7 @@ export default function FavoritesPage(props: {
   ) => void;
 }) {
   const viewKey = "jm_view_favorites";
+  const grid = useShelfColumns();
   const [viewMode, setViewMode] = usePersistedViewMode(viewKey);
 
   /**
@@ -319,6 +320,33 @@ export default function FavoritesPage(props: {
 
   // ---------------------------------------------------------------- 批量整理
 
+  const longPress = useRef<number | undefined>(undefined);
+  const held = useRef(false);
+  const cancelHold = useCallback(() => window.clearTimeout(longPress.current), []);
+  useEffect(() => cancelHold, [cancelHold]);
+  const holdProps = (aid: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      held.current = false;
+      cancelHold();
+      if (!aid || batchMode || e.button !== 0 || !e.isPrimary) return;
+      longPress.current = window.setTimeout(() => {
+        held.current = true;
+        setBatchMode(true);
+        setSelected(new Set([aid]));
+      }, 520);
+    },
+    onPointerUp: cancelHold,
+    onPointerCancel: cancelHold,
+    onPointerLeave: cancelHold,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onClickCapture: (e: React.MouseEvent) => {
+      if (held.current && e.detail > 0) {
+        e.stopPropagation();
+        held.current = false;
+      }
+    },
+  });
+
   const exitBatch = useCallback(() => {
     setBatchMode(false);
     setSelected(new Set());
@@ -461,14 +489,10 @@ export default function FavoritesPage(props: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <ShelfTabs />
-      <div className="font-mono text-[11px] tracking-wide text-zinc-500">
-        在线收藏 · {header}
-      </div>
-
-      <div className="min-w-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="text-sm font-medium text-zinc-900">列表</div>
+      <ShelfTabs grid={viewMode === "card" ? grid : undefined} />
+      <div className="min-w-0">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="text-xs text-zinc-500">{header}</div>
           <button
             type="button"
             className={[
@@ -487,8 +511,8 @@ export default function FavoritesPage(props: {
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
-            value={favoriteSort}
+            className="h-11 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            aria-label="收藏排序" value={favoriteSort}
             onChange={(e) => patchParams({ sort: e.currentTarget.value as FavoriteSort, page: 1 })}
             disabled={batchMode}
           >
@@ -496,8 +520,8 @@ export default function FavoritesPage(props: {
             <option value="mp">按更新时间</option>
           </select>
           <select
-            className="h-9 min-w-[140px] rounded-md border border-zinc-200 bg-white px-2 text-sm"
-            value={favoriteFolderId}
+            className="h-11 min-w-0 max-w-full flex-1 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            aria-label="收藏夹" value={favoriteFolderId}
             onChange={(e) => patchParams({ folder: e.currentTarget.value, page: 1 })}
             disabled={batchMode}
           >
@@ -509,33 +533,7 @@ export default function FavoritesPage(props: {
             ))}
           </select>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-              onClick={() => patchParams({ page: Math.max(1, favoritePage - 1) })}
-              disabled={favoriteLoading || favoritePage <= 1}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-              onClick={() => patchParams({ page: favoritePage + 1 })}
-              disabled={favoriteLoading}
-            >
-              下一页
-            </button>
-            <button
-              type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-              onClick={() => void mutate()}
-              disabled={favoriteLoading}
-            >
-              刷新
-            </button>
-          </div>
-          <ListViewToggle value={viewMode} onChange={setViewMode} />
+
         </div>
 
         {batchMode ? (
@@ -658,29 +656,35 @@ export default function FavoritesPage(props: {
             ) : null}
           </div>
         ) : (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
-              className="h-9 flex-1 rounded-pill border border-zinc-300 px-3.5 text-[13px]"
-              placeholder="新建收藏文件夹名称"
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-              onClick={() => void addFolder()}
-              disabled={!newFolderName.trim() || favoriteLoading}
-            >
-              新建
-            </button>
-            <button
-              type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] text-red-600 hover:bg-zinc-50"
-              onClick={() => void delFolder(favoriteFolderId)}
-              disabled={favoriteFolderId === "0" || favoriteLoading}
-            >
-              删除当前文件夹
-            </button>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <ListViewToggle value={viewMode} onChange={setViewMode} />
+            <details className="group min-w-0 open:w-full">
+              <summary className="cursor-pointer py-3 text-xs text-zinc-600">管理收藏夹</summary>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="h-9 flex-1 rounded-pill border border-zinc-300 px-3.5 text-[13px]"
+                  placeholder="新建收藏文件夹名称"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.currentTarget.value)}
+                />
+                <button
+                  type="button"
+                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+                  onClick={() => void addFolder()}
+                  disabled={!newFolderName.trim() || favoriteLoading}
+                >
+                  新建
+                </button>
+                <button
+                  type="button"
+                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] text-red-600 hover:bg-zinc-50"
+                  onClick={() => void delFolder(favoriteFolderId)}
+                  disabled={favoriteFolderId === "0" || favoriteLoading}
+                >
+                  删除当前文件夹
+                </button>
+              </div>
+            </details>
           </div>
         )}
 
@@ -690,14 +694,9 @@ export default function FavoritesPage(props: {
           </div>
         ) : null}
 
-        {favoriteLoading ? (
-          <Loading />
-        ) : (
-          <div className="mt-3 text-sm text-zinc-600">当前页 {favoriteList.length} 条</div>
-        )}
-
+        {favoriteLoading && <Loading />}
         {viewMode === "card" ? (
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+          <div className={`mt-3 grid gap-2 ${grid.columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
             {favoriteList.map((item, idx) => {
               const aid = aidOf(item);
               const title = titleOf(item, idx);
@@ -708,6 +707,7 @@ export default function FavoritesPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
+                  {...holdProps(aid)}
                   data-favorite-card={aid}
                   data-favorite-picked={picked ? "1" : "0"}
                   className={[
@@ -722,6 +722,11 @@ export default function FavoritesPage(props: {
                     disabled={!aid}
                   >
                     <CoverImage src={cover} alt={title} aid={aid} className="h-full w-full object-cover" />
+                    {progress?.pageCount && progress.pageIndex ? (
+                      <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
+                        <span className="block h-full bg-accent" style={{ width: Math.min(100, progress.pageIndex / progress.pageCount * 100) + "%" }} />
+                      </span>
+                    ) : null}
                     {batchMode ? (
                       <span className="absolute left-1 top-1 rounded bg-white/90 p-0.5 text-zinc-900 shadow-sm">
                         {picked ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
@@ -740,19 +745,19 @@ export default function FavoritesPage(props: {
                     <div className="truncate text-xs text-zinc-600">
                       {author ? `${author}` : "—"}
                     </div>
-                    <div className="truncate text-xs text-zinc-500">#{aid || "—"}</div>
+
                     {batchMode ? null : (
-                      <div className="mt-auto flex items-center gap-2">
+                      <div className="mt-auto flex flex-col gap-1">
                         <button
                           type="button"
-                          className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
+                          className="min-h-10 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
                           onClick={() => aid && openReaderFromAid(aid, progress)}
                           disabled={!aid || favoriteLoading}
                         >
                           {progress?.chapterId ? "继续阅读" : "阅读"}
                         </button>
                         <Button
-                          className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-red-600 hover:bg-zinc-50"
+                          className="min-h-9 flex-1 rounded-md text-xs text-zinc-500 hover:text-red-600"
                           onClick={() => aid && toggleFavorite(aid)}
                           disabled={!aid || favoriteLoading}
                           loading={!!toggleLoadingMap[aid]}
@@ -778,6 +783,7 @@ export default function FavoritesPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
+                  {...holdProps(aid)}
                   data-favorite-row={aid}
                   data-favorite-picked={picked ? "1" : "0"}
                   className={[
@@ -814,7 +820,7 @@ export default function FavoritesPage(props: {
                     </div>
                   </div>
                   {batchMode ? null : (
-                    <div className="flex flex-none items-center gap-2">
+                    <div className="flex flex-none flex-col items-center gap-1">
                       <button
                         type="button"
                         className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
@@ -838,6 +844,32 @@ export default function FavoritesPage(props: {
             })}
           </div>
         )}
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              className="h-11 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => patchParams({ page: Math.max(1, favoritePage - 1) })}
+              disabled={favoriteLoading || favoritePage <= 1}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              className="h-11 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => patchParams({ page: favoritePage + 1 })}
+              disabled={favoriteLoading}
+            >
+              下一页
+            </button>
+            <button
+              type="button"
+              className="h-11 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => void mutate()}
+              disabled={favoriteLoading}
+            >
+              刷新
+            </button>
+          </div>
       </div>
     </div>
   );

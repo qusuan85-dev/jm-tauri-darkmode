@@ -3,13 +3,12 @@ import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { ChevronRight, RefreshCw, Search } from "lucide-react";
 
-import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
 import Loading from "../components/Loading";
-import PageHeader from "../components/PageHeader";
+import { useRecentReading, type ReadingActions } from "../hooks/useRecentReading";
 import { getImgBase } from "../config/endpoints";
 import { type ViewMode, usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { readJsonStorage, readStorage, removeStorage, writeJsonStorage, writeStorage } from "../utils/storage";
@@ -156,7 +155,7 @@ function HomeLatestSkeleton(props: { viewMode: ViewMode }) {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3" role="status" aria-label="最近更新加载中">
+    <div className="grid grid-cols-2 gap-3 min-[350px]:grid-cols-3" role="status" aria-label="最近更新加载中">
       {Array.from({ length: 6 }, (_, idx) => (
         <div key={idx} className="animate-pulse overflow-hidden rounded-md border border-zinc-200">
           <div className="aspect-[3/4] bg-zinc-200" />
@@ -171,11 +170,13 @@ function HomeLatestSkeleton(props: { viewMode: ViewMode }) {
   );
 }
 
-export default function HomePage(props: {
-  session: Session;
+export default function HomePage(props: ReadingActions & {
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
 }) {
+  const { localProgressData, openReaderFromAid } = useRecentReading(props);
+  const recent = localProgressData?.filter((p) => p.source === "jm" && p.chapterId).slice(0, 4) ?? [];
+  const last = recent[0];
   const [promote, setPromote] = useState<unknown[] | null>(null);
   const [promoteError, setPromoteError] = useState<string>("");
   // Survives opening a comic and coming back — and an Android process kill.
@@ -280,22 +281,27 @@ export default function HomePage(props: {
   // list "scroll" by a status bar's worth. Desktop cancelled it via
   // `md:min-h-0` before, so nothing changes above the md breakpoint.
   return (
-    <div className="flex flex-col gap-6 pb-2 pt-1">
-      <PageHeader
-        eyebrow="JM · 最近更新"
-        title="发现"
-        action={
-          <Link
-            to="/home/search"
-            aria-label="搜索"
-            className="hidden h-9 w-9 flex-none items-center justify-center rounded-pill border border-zinc-300 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900 sm:inline-flex md:hidden"
-          >
-            <Search className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        }
-      />
-
-      <div className="flex flex-wrap gap-2">
+    <div className="flex min-w-0 flex-col gap-3 pb-2">
+      <header className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">首页</h1>
+        <Link to="/home/search" aria-label="搜索作品" className="flex h-11 items-center gap-2 rounded-pill bg-white px-4 text-sm text-zinc-500">
+          <Search className="h-4 w-4" />搜索作品
+        </Link>
+      </header>
+      {last && (
+        <div className="jm-resume flex items-center gap-4 rounded-[20px] p-4">
+          <div className="relative aspect-[3/4] w-[28%] max-w-24 shrink-0 overflow-hidden rounded-xl bg-white/10">
+            <CoverImage src={last.coverUrl || normalizeCover("", last.aid)} aid={last.aid} alt="" className="h-full w-full object-cover" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs opacity-80">上次读到 · 第 {last.pageIndex || 1} 页</div>
+            <div className="mt-1 truncate text-lg font-semibold">{last.title || 'AID ' + last.aid}</div>
+            <div className="truncate text-xs opacity-80">{last.chapterName || (last.chapterSort ? '第 ' + last.chapterSort + ' 话' : '')}</div>
+            <button onClick={() => void openReaderFromAid(last.aid, last)} className="mt-3 min-h-11 rounded-pill bg-surface px-4 text-sm font-semibold text-zinc-900">继续阅读 →</button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1">
         {HOME_FILTERS.map((name) => (
           <button
             key={name}
@@ -303,7 +309,7 @@ export default function HomePage(props: {
             onClick={() => setHomeFilter(name)}
             aria-pressed={homeFilter === name}
             className={[
-              "h-[30px] rounded-pill px-3.5 text-xs font-medium transition-colors",
+              "min-h-11 rounded-pill px-3 text-xs font-medium transition-colors",
               homeFilter === name
                 ? "bg-zinc-900 text-white"
                 : "border border-zinc-300 text-zinc-500 hover:text-zinc-900",
@@ -376,9 +382,9 @@ export default function HomePage(props: {
       ) : (
         <>
         {viewMode === "card" ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 min-[350px]:grid-cols-3">
             {visibleCards.map((item, idx) => (
-              <div key={`${item.aid}-${idx}`} className="flex h-full flex-col gap-2">
+              <div key={`${item.aid}-${idx}`} className="flex h-full min-w-0 flex-col gap-1">
                 <button
                   type="button"
                   className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-zinc-100"
@@ -391,13 +397,10 @@ export default function HomePage(props: {
                     aid={item.aid}
                     className="h-full w-full object-cover"
                   />
-                  <span className="absolute bottom-2 right-2 rounded-pill bg-black/55 px-2 py-[3px] font-mono text-[10px] tracking-wider text-white">
-                    #{item.aid || "—"}
-                  </span>
                 </button>
                 <button
                   type="button"
-                  className="line-clamp-2 text-left text-[13px] font-medium leading-snug text-zinc-900 hover:underline"
+                  className="mt-1 line-clamp-2 text-left text-sm font-medium leading-snug text-zinc-900 hover:underline"
                   onClick={() => item.aid && props.onOpenComic(item.aid)}
                   disabled={!item.aid}
                 >
@@ -405,9 +408,7 @@ export default function HomePage(props: {
                 </button>
                 <div className="space-y-1 text-[11px] leading-4 text-zinc-500">
                   <div className="truncate">作者：{item.author || "未知"}</div>
-                  <div className="truncate font-mono text-[10px] tracking-wide text-zinc-400">
-                    AID：{item.aid || "—"}
-                  </div>
+                  <div className="truncate text-[10px]">AID：{item.aid || "—"}</div>
                 </div>
               </div>
             ))}
@@ -465,6 +466,21 @@ export default function HomePage(props: {
         </div>
       ) : null}
 
+      {recent.length > 1 && (
+        <section>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">最近阅读</h2>
+            <Link className="py-3 text-xs text-accent" to="/home/history">全部历史 ›</Link>
+          </div>
+          {recent.slice(1).map((p) => (
+            <button key={p.aid} className="flex min-h-12 w-full items-center justify-between gap-2 border-b border-zinc-200 text-sm"
+              onClick={() => void openReaderFromAid(p.aid, p)}>
+              <span className="truncate">{p.title || p.aid}</span>
+              <span className="shrink-0 text-xs text-zinc-500">第 {p.pageIndex || 1} 页 ›</span>
+            </button>
+          ))}
+        </section>
+      )}
       <div className="flex flex-col gap-3">
         <div className="text-[15px] font-semibold text-zinc-900">编辑推荐</div>
         {promoteError ? (

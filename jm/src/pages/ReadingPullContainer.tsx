@@ -112,6 +112,7 @@ export default function ReadingPullContainer(props: {
     const onTouchStart = (event: TouchEvent) => {
       if (refreshing || props.loading) return;
       if (event.touches.length !== 1) return;
+      if (event.target instanceof Element && event.target.closest("[data-reader-tools]")) return;
 
       const atTop = isAtTop();
       const atBottom = isAtBottom();

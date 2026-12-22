@@ -102,6 +102,14 @@ function loadSeen(): Seen {
   return out;
 }
 
+/** Use existing deduplication keys without extending the title history retention period. */
+export function worksOpenedOn(key: string): string[] {
+  const prefix = key + "|";
+  return Object.keys(loadSeen())
+    .filter((k) => k.startsWith(prefix) && k.endsWith(":*"))
+    .map((k) => k.slice(prefix.length, -2));
+}
+
 /** 顺手把超过保留期的去重标记丢掉，避免无限增长。 */
 function pruneSeen(seen: Seen): Seen {
   const oldest = dayKey(shiftDay(new Date(), -SEEN_TTL_DAYS));

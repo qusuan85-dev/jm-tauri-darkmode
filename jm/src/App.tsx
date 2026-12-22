@@ -353,7 +353,23 @@ function HomeRoute(props: { session: Session; onAuthExpired: () => void }) {
     [fromPath, navigate],
   );
 
-  return <HomePage session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
+  const openReader = useCallback(
+    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
+      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
+        state: {
+          work: createReadingWorkFromChapters(aid, chapters, "jm"),
+          chapterTitle,
+          chapters,
+          startPage,
+          homeSub: "home",
+          fromPath,
+          returnTo: { path: fromPath },
+        } satisfies ReadingState,
+      }),
+    [fromPath, navigate],
+  );
+
+  return <HomePage onOpenReader={openReader} session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
 }
 
 function FavoritesRoute(props: { session: Session; onAuthExpired: () => void }) {

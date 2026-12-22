@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 
@@ -8,7 +8,7 @@ import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
 import Loading from "../components/Loading";
-import PageHeader from "../components/PageHeader";
+
 import { getImgBase } from "../config/endpoints";
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { readJsonStorage, writeJsonStorage } from "../utils/storage";
@@ -83,9 +83,11 @@ export default function CategoryRankPage(props: {
   useEffect(() => {
     if (initRef.current) return;
     initRef.current = true;
-    const tab = searchParams.get("tab");
-    const sort = searchParams.get("sort");
-    const pageParam = Number(searchParams.get("page"));
+    const saved = readJsonStorage<string>("jm_discover_params");
+    const initial = !searchParams.size && typeof saved === "string" ? new URLSearchParams(saved) : searchParams;
+    const tab = initial.get("tab");
+    const sort = initial.get("sort");
+    const pageParam = Number(initial.get("page"));
     if (sort && SORT_OPTIONS.some((opt) => opt.value === sort)) {
       setSortKey(sort);
     }
@@ -158,6 +160,7 @@ export default function CategoryRankPage(props: {
         String(c?.slug ?? "") === pendingTab ||
         String(c?.id ?? "") === pendingTab,
     );
+    if (idx < 0 && categories.length) setPendingTab(null);
     if (idx >= 0) {
       setTabIndex(idx + 1);
       setPendingTab(null);
@@ -165,7 +168,7 @@ export default function CategoryRankPage(props: {
   }, [categories, pendingTab]);
 
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || pendingTab) return;
     const params = new URLSearchParams(searchParams);
     params.set("sort", sortKey);
     params.set("page", String(page));
@@ -180,9 +183,10 @@ export default function CategoryRankPage(props: {
         params.set("tab", "all");
       }
     }
+    writeJsonStorage("jm_discover_params", params.toString());
     if (params.toString() === searchParams.toString()) return;
     setSearchParams(params, { replace: true });
-  }, [categories, initialized, page, searchParams, setSearchParams, sortKey, tabIndex]);
+  }, [categories, initialized, pendingTab, page, searchParams, setSearchParams, sortKey, tabIndex]);
 
   const searchKey =
     tabIndex > 0 && activeCategory?.slug
@@ -266,20 +270,34 @@ export default function CategoryRankPage(props: {
     return Math.max(1, page);
   }, [observedPageSize, page, total]);
 
-  const header = tabIndex === 0 ? "分类标签" : `第 ${page} 页`;
+  // Keep the last scroll offset for the active category across route changes.
+  const positionKey = [categoryKey, sortKey, page, viewMode].join(":");
+  const restored = useRef(false);
+  const ready = initialized && !pendingTab && (tabIndex === 0 || Boolean(currentResponse));
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const saved = readJsonStorage<{ key: string; y: number }>("jm_discover_position");
+    window.scrollTo(0, !restored.current && saved?.key === positionKey ? saved.y : 0);
+    restored.current = true;
+    return () => {
+      writeJsonStorage("jm_discover_position", { key: positionKey, y: window.scrollY });
+    };
+  }, [ready, positionKey]);
+
+  const header = tabIndex === 0 ? "分类标签" : activeCategory?.name;
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow="JM · 榜单" title="排行" description="按分类浏览最新、热门与高人气作品。" />
-      <div className="font-mono text-[11px] tracking-wide text-zinc-500">分类与排行 · {header}</div>
-
-      <div className="rounded-lg bg-surface p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">分类</div>
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="shrink-0 text-2xl font-semibold">发现</h1>
+        <span className="truncate text-xs text-zinc-500">{header}</span>
+      </header>
+      <div className="min-w-0">
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className={`h-[30px] rounded-pill border px-3.5 text-xs font-medium ${
-              tabIndex === 0 ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white"
+            className={`min-h-11 rounded-pill border px-3.5 text-xs font-medium ${
+              tabIndex === 0 ? "border-accent bg-accent text-accent-fg" : "border-zinc-200 bg-white"
             }`}
             onClick={() => {
               setTabIndex(0);
@@ -295,8 +313,8 @@ export default function CategoryRankPage(props: {
               <button
                 key={`${c?.slug ?? c?.id ?? name}-${i}`}
                 type="button"
-                className={`h-[30px] rounded-pill border px-3.5 text-xs font-medium ${
-                  active ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white"
+                className={`min-h-11 rounded-pill border px-3.5 text-xs font-medium ${
+                  active ? "border-accent bg-accent text-accent-fg" : "border-zinc-200 bg-white"
                 }`}
                 onClick={() => {
                   setTabIndex(i + 1);
@@ -340,7 +358,7 @@ export default function CategoryRankPage(props: {
                     <button
                       key={text}
                       type="button"
-                      className="h-[30px] rounded-pill border border-zinc-300 bg-white px-3 text-xs text-zinc-800 hover:bg-zinc-50"
+                      className="min-h-11 rounded-pill border border-zinc-300 bg-white px-3 text-xs text-zinc-800 hover:bg-zinc-50"
                       onClick={() => props.onOpenSearch(text)}
                     >
                       {text}
@@ -358,7 +376,7 @@ export default function CategoryRankPage(props: {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 className="h-9 rounded-pill border border-zinc-300 bg-white px-3.5 text-[13px]"
-                value={sortKey}
+                aria-label="排行方式" value={sortKey}
                 onChange={(e) => {
                   setSortKey(e.currentTarget.value);
                   setPage(1);
@@ -371,51 +389,8 @@ export default function CategoryRankPage(props: {
                 ))}
               </select>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={searchLoading || page <= 1}
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-                  onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
-                  disabled={searchLoading || page >= maxPage}
-                >
-                  下一页
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  max={maxPage}
-                  className="h-9 w-20 rounded-pill border border-zinc-300 bg-white px-3 text-[13px]"
-                  value={jumpValue}
-                  onChange={(e) => setJumpValue(e.currentTarget.value)}
-                />
-                <button
-                  type="button"
-                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-                  onClick={() => {
-                    const next = Number(jumpValue);
-                    if (!Number.isFinite(next)) return;
-                    if (next < 1 || next > maxPage) return;
-                    setPage(next);
-                  }}
-                  disabled={searchLoading}
-                >
-                  跳转
-                </button>
-              </div>
-
               <div className="text-xs text-zinc-500">页 {page}/{maxPage}</div>
-              <ListViewToggle value={viewMode} onChange={setViewMode} />
+              <div className="ml-auto"><ListViewToggle value={viewMode} onChange={setViewMode} /></div>
             </div>
 
             {searchErrorText ? (
@@ -446,7 +421,7 @@ export default function CategoryRankPage(props: {
                 {list.length === 0 && !searchLoading ? (
                   <EmptyState compact title="暂无数据" description="这个分类暂时没有可展示的作品。" />
                 ) : null}
-                <div className="grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-3">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-5 min-[360px]:grid-cols-3">
                   {list.map((item, idx) => {
                   const aid =
                     typeof item?.id === "string" || typeof item?.id === "number"
@@ -464,6 +439,9 @@ export default function CategoryRankPage(props: {
                       : Array.isArray(item?.author)
                         ? item.author.filter((x: unknown) => typeof x === "string").join(", ")
                         : "";
+                  const rank = page === 1 && sortKey.startsWith("mv") && idx < 3
+                    ? <span className="absolute left-1 top-1 z-10 rounded-md bg-accent px-2 py-1 text-xs font-bold text-accent-fg">#{idx + 1}</span>
+                    : null;
                   const cover = aid ? `${getImgBase()}/media/albums/${aid}_3x4.jpg` : "";
                   return (
                     <div
@@ -476,6 +454,7 @@ export default function CategoryRankPage(props: {
                         onClick={() => aid && props.onOpenComic(aid)}
                         disabled={!aid}
                       >
+                        {rank}
                         <CoverImage
                           src={cover}
                           alt={title}
@@ -530,13 +509,11 @@ export default function CategoryRankPage(props: {
                       key={`${aid}-${idx}`}
                       className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2"
                     >
+                      {sortKey.startsWith("mv") && page === 1 && (
+                        <span className={`w-5 shrink-0 text-center text-sm font-semibold ${idx < 3 ? "text-accent" : "text-zinc-500"}`}>{idx + 1}</span>
+                      )}
                       <div className="relative h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
-                        <CoverImage
-                          src={cover}
-                          alt={title}
-                          aid={aid}
-                          className="h-full w-full object-cover"
-                        />
+                        <CoverImage src={cover} alt={title} aid={aid} className="h-full w-full object-cover" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <button
@@ -555,6 +532,53 @@ export default function CategoryRankPage(props: {
                     </div>
                   );
                 })}
+              </div>
+            )}
+            {maxPage > 1 && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={searchLoading || page <= 1}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+                  onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
+                  disabled={searchLoading || page >= maxPage}
+                >
+                  下一页
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={maxPage}
+                  className="h-9 w-20 rounded-pill border border-zinc-300 bg-white px-3 text-[13px]"
+                  value={jumpValue}
+                  onChange={(e) => setJumpValue(e.currentTarget.value)}
+                />
+                <button
+                  type="button"
+                  className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+                  onClick={() => {
+                    const next = Number(jumpValue);
+                    if (!Number.isFinite(next)) return;
+                    if (next < 1 || next > maxPage) return;
+                    setPage(next);
+                  }}
+                  disabled={searchLoading}
+                >
+                  跳转
+                </button>
+              </div>
+
               </div>
             )}
           </div>

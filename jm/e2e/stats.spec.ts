@@ -222,6 +222,9 @@ test("页面切到后台时停止计时，不在后台刷时长", async ({ page 
   await page.waitForTimeout(1500);
   const stillHidden = await readMs();
   expect(stillHidden).toBe(whenHidden);
+  await page.evaluate(() => { location.hash = "/home/home"; });
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
+  expect(await readMs()).toBe(whenHidden);
 });
 
 test("清除统计会清掉本地数据并回到空状态", async ({ page }) => {
@@ -232,6 +235,7 @@ test("清除统计会清掉本地数据并回到空状态", async ({ page }) => 
   await expect(page.getByText("累计阅读", { exact: true })).toBeVisible();
 
   page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByText("更多操作").click();
   await page.getByRole("button", { name: "清除统计" }).click();
 
   await expect(page.getByText("还没有阅读统计", { exact: true })).toBeVisible();

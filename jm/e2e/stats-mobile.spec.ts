@@ -46,16 +46,9 @@ test("手机屏宽下热力图按屏宽收缩周数，今天的格子在最右�
   const maxLeft = Math.max(...all);
   expect(Math.abs((box?.x ?? 0) - maxLeft)).toBeLessThan(2);
 
-  // 还没到的日子是禁用的：今天是周六，所以未来格子 = 1（明天周日）。
-  const today = new Date();
-  const daysToSunday = today.getDay() === 6 ? 1 : 0;
+  const daysToSunday = await page.evaluate(() => (7 - new Date().getDay()) % 7);
   const disabled = await cells.evaluateAll((els) =>
     els.filter((el) => (el as HTMLButtonElement).disabled).length,
   );
   expect(disabled).toBe(daysToSunday);
-
-  await page.screenshot({
-    path: "C:\\Users\\Administrator\\Desktop\\dhs\\jm\\jmwork\\shots-stats2\\stats-mobile.png",
-    fullPage: true,
-  });
 });

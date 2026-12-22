@@ -1,35 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 
-import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import ListViewToggle from "../components/ListViewToggle";
-import ShelfTabs from "../components/ShelfTabs";
+import ShelfTabs, { useShelfColumns } from "../components/ShelfTabs";
 import Loading from "../components/Loading";
 import { getImgBase } from "../config/endpoints";
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
-import { getAllReadProgress, getReadProgress } from "../reading/progress";
-import type { ReadProgress } from "../reading/progress";
-import { useToast } from "../components/Toast";
+import { useRecentReading, type ReadingActions } from "../hooks/useRecentReading";
 
-export default function HistoryPage(props: {
-  session: Session;
+export default function HistoryPage(props: ReadingActions & {
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
-  onOpenReader: (
-    aid: string,
-    chapterId: string,
-    chapterTitle: string,
-    chapters: Array<{ id: string | number; sort?: string | number; name?: string }>,
-    startPage?: number,
-  ) => void;
 }) {
   const viewKey = "jm_view_history";
+  const grid = useShelfColumns();
   const [viewMode, setViewMode] = usePersistedViewMode(viewKey);
   const [historyPage, setHistoryPage] = useState(1);
   const [jumpValue, setJumpValue] = useState("1");
-  const { showToast } = useToast();
+
 
   const {
     data: historyData,
@@ -56,38 +46,13 @@ export default function HistoryPage(props: {
     },
   );
 
-  const { data: localProgressData, mutate: mutateLocalProgress } = useSWR(
-    "read-progress-history",
-    async () => {
-      const byAid = new Map<string, ReadProgress>();
-      for (const item of getAllReadProgress()) {
-        if (item.aid) byAid.set(item.aid, item);
-      }
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const list = await invoke<ReadProgress[]>("api_read_progress_list");
-        for (const item of list) {
-          if (!item?.aid) continue;
-          const prev = byAid.get(item.aid);
-          if (!prev || (item.updatedAt ?? 0) > (prev.updatedAt ?? 0)) {
-            byAid.set(item.aid, item);
-          }
-        }
-      } catch {
-        // The browser copy is enough when the native store is unavailable.
-      }
-      return [...byAid.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    },
-    {
-      revalidateOnFocus: true,
-    },
-  );
-
+  const { localProgressData, mutateLocalProgress, openReaderFromAid } = useRecentReading(props);
   const localProgress = useMemo(
     () => (localProgressData ?? []).filter((p) => p.source === "jm"),
     [localProgressData],
   );
 
+  const progressByAid = useMemo(() => new Map(localProgress.map((p) => [p.aid, p])), [localProgress]);
   const historyErrorText =
     historyError && !isAuthExpiredError(historyError)
       ? historyError instanceof Error
@@ -152,44 +117,6 @@ export default function HistoryPage(props: {
     return `第 ${historyPage} 页`;
   }, [historyPage, total]);
 
-  const formatChapterTitle = (c: { id: string | number; sort?: string | number; name?: string }) =>
-    `第${c.sort ?? "?"}话${c.name ? `：${c.name}` : ""}`;
-
-  const openReaderFromAid = async (aid: string, progress: ReturnType<typeof getReadProgress>) => {
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const raw = await invoke<any>("api_album", {
-        id: aid,
-        cookies: props.session.cookies,
-      });
-      const series = Array.isArray(raw?.series) ? raw.series : [];
-      const chapters =
-        series.length > 0
-          ? [...series].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))
-          : [
-              {
-                id: raw?.id ?? aid,
-                sort: 1,
-                name: "",
-              },
-            ];
-
-      const first = chapters[0];
-      const target =
-        progress?.chapterId != null
-          ? chapters.find((c) => String(c.id) === String(progress.chapterId))
-          : null;
-      const chosen = target ?? first ?? { id: aid, sort: 1, name: "" };
-      const chapterId = String(chosen.id ?? aid);
-      const chapterTitle = formatChapterTitle(chosen);
-      const startPage = target ? progress?.pageIndex ?? 1 : 1;
-      props.onOpenReader(aid, chapterId, chapterTitle, chapters, startPage);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast({ ok: false, text: `读取漫画信息失败：${msg}` });
-    }
-  };
-
   const renderHistoryItem = (item: any, idx: number) => {
     const aid =
       typeof item?.id === "string" || typeof item?.id === "number"
@@ -211,7 +138,7 @@ export default function HistoryPage(props: {
         : typeof item?.author_name === "string"
           ? item.author_name
           : "";
-    const progress = aid ? getReadProgress("jm", aid) : null;
+    const progress = progressByAid.get(aid) ?? null;
     const cover =
       typeof item?.coverUrl === "string" && item.coverUrl
         ? item.coverUrl
@@ -262,7 +189,7 @@ export default function HistoryPage(props: {
             </div>
             <button
               type="button"
-              className="mt-auto h-7 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
+              className="mt-auto min-h-10 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
               onClick={() => aid && openReaderFromAid(aid, progress)}
               disabled={!aid}
             >
@@ -323,13 +250,61 @@ export default function HistoryPage(props: {
 
   return (
     <div className="flex flex-col gap-3">
-      <ShelfTabs />
+      <ShelfTabs grid={viewMode === "card" ? grid : undefined} />
       <div className="font-mono text-[11px] tracking-wide text-zinc-500">浏览记录 · {header}</div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">列表</div>
-
+      <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+            onClick={() => {
+              void mutate();
+              void mutateLocalProgress();
+            }}
+            disabled={historyLoading}
+          >
+            刷新
+          </button>
+
+          <ListViewToggle value={viewMode} onChange={setViewMode} />
+        </div>
+
+        {historyErrorText ? (
+          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+            {historyErrorText}
+          </div>
+        ) : null}
+
+        {historyLoading ? (
+          <Loading />
+        ) : (
+          <div className="mt-3 text-sm text-zinc-600">当前页 {historyList.length} 条</div>
+        )}
+
+        {viewMode === "card" ? (
+          <div className="mt-3">
+            {historyList.length === 0 && !historyLoading ? (
+              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+                暂无浏览记录
+              </div>
+            ) : null}
+            <div className={`grid gap-2 ${grid.columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+              {historyList.map((item, idx) => renderHistoryItem(item, idx))}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-col gap-2">
+            {historyList.length === 0 && !historyLoading ? (
+              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+                暂无浏览记录
+              </div>
+            ) : null}
+            {historyList.map((item, idx) => renderHistoryItem(item, idx))}
+          </div>
+        )}
+        {maxPage > 1 && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
@@ -346,18 +321,6 @@ export default function HistoryPage(props: {
           >
             下一页
           </button>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              void mutate();
-              void mutateLocalProgress();
-            }}
-            disabled={historyLoading}
-          >
-            刷新
-          </button>
-
           <div className="flex items-center gap-2">
             <input
               type="number"
@@ -382,40 +345,6 @@ export default function HistoryPage(props: {
             </button>
             <div className="text-xs text-zinc-500">共 {maxPage} 页</div>
           </div>
-          <ListViewToggle value={viewMode} onChange={setViewMode} />
-        </div>
-
-        {historyErrorText ? (
-          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
-            {historyErrorText}
-          </div>
-        ) : null}
-
-        {historyLoading ? (
-          <Loading />
-        ) : (
-          <div className="mt-3 text-sm text-zinc-600">当前页 {historyList.length} 条</div>
-        )}
-
-        {viewMode === "card" ? (
-          <div className="mt-3">
-            {historyList.length === 0 && !historyLoading ? (
-              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
-                暂无浏览记录
-              </div>
-            ) : null}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              {historyList.map((item, idx) => renderHistoryItem(item, idx))}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-3 flex flex-col gap-2">
-            {historyList.length === 0 && !historyLoading ? (
-              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
-                暂无浏览记录
-              </div>
-            ) : null}
-            {historyList.map((item, idx) => renderHistoryItem(item, idx))}
           </div>
         )}
       </div>

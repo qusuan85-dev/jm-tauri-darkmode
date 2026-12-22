@@ -5,7 +5,7 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f4f4f5" />
+    <meta name="theme-color" content="#f7f8fc" />
     <!--
       Resolve the theme before the first paint so a dark-mode cold start never
       flashes the light window background. Keep in sync with src/settings/theme.ts.
@@ -20,11 +20,11 @@
           root.classList.toggle("dark", dark);
           root.dataset.theme = dark ? "dark" : "light";
           root.style.colorScheme = dark ? "dark" : "light";
-          root.style.backgroundColor = dark ? "#09090b" : "#f4f4f5";
+          root.style.backgroundColor = dark ? "#101218" : "#f7f8fc";
           var accent = localStorage.getItem("jm_accent");
           if (accent) root.dataset.accent = accent;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", dark ? "#09090b" : "#f4f4f5");
+          if (meta) meta.setAttribute("content", dark ? "#101218" : "#f7f8fc");
         } catch (e) {
           /* ignore */
         }

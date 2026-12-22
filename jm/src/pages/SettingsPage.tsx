@@ -1,3 +1,4 @@
+import { summarize } from "../stats/readStats";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
@@ -555,48 +556,35 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
     void checkUpdate();
   }, [appVersion, checkUpdate, isDevBuild]);
 
+  const stats = useMemo(() => summarize(), []);
+  const { username, level, level_name, coin } = props.session.user;
+  const title = level_name?.trim();
+  const showTitle = title && title.toUpperCase() !== `LV${level}`;
+
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">
-          JM · 偏好设置
+    <div className="flex min-w-0 flex-col gap-3">
+      <h1 className="text-2xl font-semibold">我的</h1>
+      <div className="flex items-center gap-3 rounded-lg bg-white p-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-accent text-xl font-bold text-accent-fg">
+          {Array.from(username || "我")[0]}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold">{username}</div>
+          <div className="truncate text-xs text-zinc-500">
+            {level != null && `LV${level} · `}{showTitle && `${title} · `}{coin} 金币
+          </div>
         </div>
-        <h1 className="text-[26px] font-medium leading-none text-zinc-900">我的</h1>
+        <NavLink to="/home/daily" className="flex min-h-11 shrink-0 items-center gap-1 rounded-pill bg-accent/10 px-3 text-xs font-medium text-accent">
+          <CalendarCheck className="h-4 w-4" />每日签到
+        </NavLink>
       </div>
-
-      {/* Identity first — 我的 should say who you are before it says what you
-          can configure. */}
-      <div className="flex items-center gap-3.5 rounded-lg bg-white p-4">
-        <span className="h-12 w-12 flex-none rounded-pill bg-gradient-to-br from-accent to-accent-strong" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium text-zinc-900">
-            {props.session.user.username}
-          </span>
-          <span className="block truncate font-mono text-[10px] tracking-wide text-zinc-500">
-            UID {String(props.session.user.uid)}
-          </span>
-          {props.session.user.level != null ? (
-            <span className="block truncate font-mono text-[10px] tracking-wide text-accent">
-              LV{props.session.user.level}
-              {props.session.user.level_name ? ` · ${props.session.user.level_name}` : ""}
-            </span>
-          ) : null}
-        </span>
-      </div>
-
-      {/* The bar dropped to five destinations, so 签到 lives under 我的 and this
-          row is its only entry point. */}
-      <NavLink to="/home/daily" className="flex items-center gap-3 rounded-lg bg-white p-4">
-        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-pill bg-accent/10 text-accent">
-          <CalendarCheck className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-zinc-900">每日签到</span>
-          <span className="block truncate text-[11px] text-zinc-500">连续签到可累积金币</span>
-        </span>
-        <ChevronRight className="h-4 w-4 flex-none text-zinc-400" />
+      <NavLink to="/home/stats" className="rounded-lg bg-white p-4">
+        <div className="flex items-center justify-between text-sm font-semibold">阅读统计<ChevronRight className="h-4 w-4" /></div>
+        <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-zinc-500">
+          <div>近 7 天阅读<strong className="mt-1 block text-xl text-zinc-900">{Math.floor(stats.thisWeekMs / 60000)} 分钟</strong></div>
+          <div>连续阅读<strong className="mt-1 block text-xl text-zinc-900">{stats.streak} 天</strong></div>
+        </div>
       </NavLink>
-
       <div className="rounded-lg bg-white p-4">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <div className="text-sm font-medium text-zinc-900">外观</div>
@@ -666,122 +654,6 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       </div>
 
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">账号</div>
-        <div className="mb-3 space-y-1 text-sm text-zinc-700">
-          <div>用户名：{props.session.user.username}</div>
-          <div>UID：{String(props.session.user.uid)}</div>
-          <div>
-            等级：LV{props.session.user.level}
-            {props.session.user.level_name ? ` · ${props.session.user.level_name}` : ""}
-          </div>
-          <div>金币：{props.session.user.coin}</div>
-        </div>
-        <button
-          type="button"
-          className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] font-medium text-zinc-900 hover:bg-zinc-50"
-          onClick={props.onLogout}
-        >
-          退出登录
-        </button>
-      </div>
-
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">缓存状态</div>
-        <div className="mb-2 flex items-center gap-2">
-          <button
-            type="button"
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => void refreshCacheStats()}
-            disabled={cacheRefreshing || cacheCleaning}
-          >
-            手动刷新
-          </button>
-          <button
-            type="button"
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => setCacheDetailOpen((v) => !v)}
-            disabled={cacheRefreshing || cacheCleaning}
-          >
-            {cacheDetailOpen ? "收起详情" : "缓存详情"}
-          </button>
-          <div className="relative flex items-center gap-1" ref={cacheTipRef}>
-            <button
-              type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-red-600 hover:bg-zinc-50 disabled:opacity-60"
-              onClick={() => void cleanupCache()}
-              disabled={cacheRefreshing || cacheCleaning}
-            >
-              清除缓存
-            </button>
-            <button
-              type="button"
-              className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-50"
-              onClick={() => setCacheTipOpen((v) => !v)}
-              aria-label="查看缓存清理策略"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-            {cacheTipOpen ? (
-              <div className="glass absolute right-0 top-9 z-10 w-[min(320px,90vw)] break-words rounded-xl p-2 text-xs text-zinc-700 md:w-64">
-                 点击「清除缓存」将删除全部阅读缓存。每次清理仅删除阅读缓存目录下的内容。
-              </div>
-            ) : null}
-          </div>
-          {cacheRefreshing ? <div className="text-xs text-zinc-500">正在计算...</div> : null}
-          {cacheCleaning ? <div className="text-xs text-zinc-500">正在清理...</div> : null}
-        </div>
-        {cacheError ? (
-          <div className="text-sm text-red-600">读取失败：{cacheError}</div>
-        ) : cacheStats ? (
-          <div className="space-y-1 text-sm text-zinc-700">
-            <div>阅读缓存：{formatBytes(cacheStats.totalBytes)}</div>
-            <div>
-              文件数：{cacheStats.totalFiles} · 漫画数：{cacheStats.totalComics}
-            </div>
-            <div>计算耗时：{cacheStats.elapsedMs ? `${cacheStats.elapsedMs} ms` : "—"}</div>
-            <div className="text-xs text-zinc-500">
-              更新于：{cacheStats.updatedAt ? new Date(cacheStats.updatedAt).toLocaleString() : "—"}
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-zinc-500">加载中…</div>
-        )}
-        {cacheDetailOpen ? (
-          <div className="mt-3 overflow-hidden rounded-md border border-zinc-200">
-            {cacheItems.length === 0 ? (
-              <div className="p-3 text-sm text-zinc-500">暂无阅读缓存条目</div>
-            ) : (
-              <div className="max-h-80 overflow-auto divide-y divide-zinc-100">
-                {cacheItems.map((item) => (
-                  <div key={item.aid} className="flex items-center gap-3 px-3 py-2 text-sm">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-zinc-900">#{item.aid}</div>
-                      <div className="truncate text-xs text-zinc-500">
-                        {formatBytes(item.bytes)} · {item.files} 个文件
-                        {item.newestMs ? ` · 最近 ${new Date(item.newestMs).toLocaleString()}` : ""}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-xs text-red-600 hover:bg-zinc-50 disabled:opacity-60"
-                      onClick={() => void removeCacheItem(item.aid)}
-                      disabled={Boolean(cacheItemDeleting[item.aid]) || cacheRefreshing || cacheCleaning}
-                    >
-                      {cacheItemDeleting[item.aid] ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      删除
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : null}
-      </div>
 
       {/* Android only — both switches drive the native shell, so they are not
           shown where that shell does not exist. */}
@@ -831,340 +703,443 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       ) : null}
 
-      <div className="hidden md:block rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读滚动</div>
+      <details className="jm-options rounded-lg bg-white">
+        <summary>阅读设置</summary>
+        <div className="hidden md:block rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">阅读滚动</div>
 
-        <div className="space-y-3">
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-200 px-3 py-2">
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-zinc-900">连续阅读</span>
-              <span className="block text-xs text-zinc-500">预加载相邻章节，可跨章节来回滚动</span>
-            </span>
+          <div className="space-y-3">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-200 px-3 py-2">
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-zinc-900">连续阅读</span>
+                <span className="block text-xs text-zinc-500">预加载相邻章节，可跨章节来回滚动</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={continuousReading}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked;
+                  setContinuousReadingState(enabled);
+                  setContinuousReading(enabled);
+                }}
+                className="h-4 w-4 flex-none accent-zinc-900"
+              />
+            </label>
+
+            <div className="text-sm text-zinc-700">
+              鼠标滚轮滚动倍率：<span className="font-medium text-zinc-900">{wheelMultiplier.toFixed(1)}x</span>
+            </div>
             <input
-              type="checkbox"
-              checked={continuousReading}
-              onChange={(event) => {
-                const enabled = event.currentTarget.checked;
-                setContinuousReadingState(enabled);
-                setContinuousReading(enabled);
+              type="range"
+              min={MIN_WHEEL_MULTIPLIER}
+              max={MAX_WHEEL_MULTIPLIER}
+              step={0.1}
+              value={wheelMultiplier}
+              onChange={(e) => {
+                const v = Number(e.currentTarget.value);
+                setWheelMultiplier(v);
+                setReadWheelMultiplier(v);
               }}
-              className="h-4 w-4 flex-none accent-zinc-900"
+              className="w-full"
             />
-          </label>
-
-          <div className="text-sm text-zinc-700">
-            鼠标滚轮滚动倍率：<span className="font-medium text-zinc-900">{wheelMultiplier.toFixed(1)}x</span>
-          </div>
-          <input
-            type="range"
-            min={MIN_WHEEL_MULTIPLIER}
-            max={MAX_WHEEL_MULTIPLIER}
-            step={0.1}
-            value={wheelMultiplier}
-            onChange={(e) => {
-              const v = Number(e.currentTarget.value);
-              setWheelMultiplier(v);
-              setReadWheelMultiplier(v);
-            }}
-            className="w-full"
-          />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <div>{MIN_WHEEL_MULTIPLIER.toFixed(1)}x</div>
-            <div>{MAX_WHEEL_MULTIPLIER.toFixed(1)}x</div>
-          </div>
-          <div className="text-xs text-zinc-500">
-            仅对“鼠标滚轮”增幅，触控板/平滑滚动不受影响。
-          </div>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              setWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
-              setReadWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
-            }}
-          >
-            恢复默认（{DEFAULT_WHEEL_MULTIPLIER.toFixed(1)}x）
-          </button>
-
-          <div className="pt-3 text-sm text-zinc-700">
-            阅读图片大小：<span className="font-medium text-zinc-900">{Math.round(imageScale * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min={Math.round(MIN_READ_IMG_SCALE * 100)}
-            max={Math.round(MAX_READ_IMG_SCALE * 100)}
-            step={5}
-            value={Math.round(imageScale * 100)}
-            onChange={(e) => {
-              const v = Number(e.currentTarget.value) / 100;
-              setImageScale(v);
-              setReadImageScale(v);
-            }}
-            className="w-full"
-          />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <div>{Math.round(MIN_READ_IMG_SCALE * 100)}%</div>
-            <div>{Math.round(MAX_READ_IMG_SCALE * 100)}%</div>
-          </div>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              setImageScale(DEFAULT_READ_IMG_SCALE);
-              setReadImageScale(DEFAULT_READ_IMG_SCALE);
-            }}
-          >
-            恢复默认（{Math.round(DEFAULT_READ_IMG_SCALE * 100)}%）
-          </button>
-
-        </div>
-      </div>
-
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读性能</div>
-        <div className="space-y-3">
-          <div className="text-sm text-zinc-700">
-            图片处理并发数：<span className="font-medium text-zinc-900">{readConcurrency}</span>
-          </div>
-          <input
-            type="range"
-            min={MIN_READ_MAX_CONCURRENCY}
-            max={MAX_READ_MAX_CONCURRENCY}
-            step={1}
-            value={readConcurrency}
-            onChange={(e) => {
-              const v = Number(e.currentTarget.value);
-              setReadConcurrency(v);
-              setReadMaxConcurrency(v);
-            }}
-            className="w-full"
-          />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <div>{MIN_READ_MAX_CONCURRENCY}</div>
-            <div>{MAX_READ_MAX_CONCURRENCY}</div>
-          </div>
-          <div className="text-xs text-zinc-500">
-            调度采用慢启动爬升（先用较低并发快速出首屏的图片，确认稳定后再逐步增加到并发上限）：优先保证可视区内容，再尽量吃满带宽。
-          </div>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              setReadConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
-              setReadMaxConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
-            }}
-          >
-            恢复默认（{DEFAULT_READ_MAX_CONCURRENCY}）
-          </button>
-        </div>
-      </div>
-
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">网络代理</div>
-        <div className="space-y-3">
-          <div className="text-xs text-zinc-500">
-            SOCKS 代理（示例：<span className="font-mono">socks5://127.0.0.1:1080</span>），留空表示不使用代理。
-          </div>
-          <input
-            className="h-9 w-full rounded-pill border border-zinc-300 px-3.5 text-[13px]"
-            placeholder="socks5://127.0.0.1:1080"
-            value={socksProxy}
-            // A URL, not prose: keep Gboard from capitalising or "correcting" it.
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            onChange={(e) => setSocksProxy(e.currentTarget.value)}
-          />
-          <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <div>{MIN_WHEEL_MULTIPLIER.toFixed(1)}x</div>
+              <div>{MAX_WHEEL_MULTIPLIER.toFixed(1)}x</div>
+            </div>
+            <div className="text-xs text-zinc-500">
+              仅对“鼠标滚轮”增幅，触控板/平滑滚动不受影响。
+            </div>
             <button
               type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
-              disabled={proxyLoading}
+              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => {
+                setWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
+                setReadWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
+              }}
+            >
+              恢复默认（{DEFAULT_WHEEL_MULTIPLIER.toFixed(1)}x）
+            </button>
+
+            <div className="pt-3 text-sm text-zinc-700">
+              阅读图片大小：<span className="font-medium text-zinc-900">{Math.round(imageScale * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={Math.round(MIN_READ_IMG_SCALE * 100)}
+              max={Math.round(MAX_READ_IMG_SCALE * 100)}
+              step={5}
+              value={Math.round(imageScale * 100)}
+              onChange={(e) => {
+                const v = Number(e.currentTarget.value) / 100;
+                setImageScale(v);
+                setReadImageScale(v);
+              }}
+              className="w-full"
+            />
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <div>{Math.round(MIN_READ_IMG_SCALE * 100)}%</div>
+              <div>{Math.round(MAX_READ_IMG_SCALE * 100)}%</div>
+            </div>
+            <button
+              type="button"
+              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => {
+                setImageScale(DEFAULT_READ_IMG_SCALE);
+                setReadImageScale(DEFAULT_READ_IMG_SCALE);
+              }}
+            >
+              恢复默认（{Math.round(DEFAULT_READ_IMG_SCALE * 100)}%）
+            </button>
+
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">阅读性能</div>
+          <div className="space-y-3">
+            <div className="text-sm text-zinc-700">
+              图片处理并发数：<span className="font-medium text-zinc-900">{readConcurrency}</span>
+            </div>
+            <input
+              type="range"
+              min={MIN_READ_MAX_CONCURRENCY}
+              max={MAX_READ_MAX_CONCURRENCY}
+              step={1}
+              value={readConcurrency}
+              onChange={(e) => {
+                const v = Number(e.currentTarget.value);
+                setReadConcurrency(v);
+                setReadMaxConcurrency(v);
+              }}
+              className="w-full"
+            />
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <div>{MIN_READ_MAX_CONCURRENCY}</div>
+              <div>{MAX_READ_MAX_CONCURRENCY}</div>
+            </div>
+            <div className="text-xs text-zinc-500">
+              调度采用慢启动爬升（先用较低并发快速出首屏的图片，确认稳定后再逐步增加到并发上限）：优先保证可视区内容，再尽量吃满带宽。
+            </div>
+            <button
+              type="button"
+              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => {
+                setReadConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
+                setReadMaxConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
+              }}
+            >
+              恢复默认（{DEFAULT_READ_MAX_CONCURRENCY}）
+            </button>
+          </div>
+        </div>
+      </details>
+      <details className="jm-options rounded-lg bg-white">
+        <summary>缓存与阅读进度</summary>
+        <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">缓存状态</div>
+          <div className="mb-2 flex items-center gap-2">
+            <button
+              type="button"
+              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              onClick={() => void refreshCacheStats()}
+              disabled={cacheRefreshing || cacheCleaning}
+            >
+              手动刷新
+            </button>
+            <button
+              type="button"
+              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              onClick={() => setCacheDetailOpen((v) => !v)}
+              disabled={cacheRefreshing || cacheCleaning}
+            >
+              {cacheDetailOpen ? "收起详情" : "缓存详情"}
+            </button>
+            <div className="relative flex items-center gap-1" ref={cacheTipRef}>
+              <button
+                type="button"
+                className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-red-600 hover:bg-zinc-50 disabled:opacity-60"
+                onClick={() => void cleanupCache()}
+                disabled={cacheRefreshing || cacheCleaning}
+              >
+                清除缓存
+              </button>
+              <button
+                type="button"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-50"
+                onClick={() => setCacheTipOpen((v) => !v)}
+                aria-label="查看缓存清理策略"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+              {cacheTipOpen ? (
+                <div className="glass absolute right-0 top-9 z-10 w-[min(320px,90vw)] break-words rounded-xl p-2 text-xs text-zinc-700 md:w-64">
+                   点击「清除缓存」将删除全部阅读缓存。每次清理仅删除阅读缓存目录下的内容。
+                </div>
+              ) : null}
+            </div>
+            {cacheRefreshing ? <div className="text-xs text-zinc-500">正在计算...</div> : null}
+            {cacheCleaning ? <div className="text-xs text-zinc-500">正在清理...</div> : null}
+          </div>
+          {cacheError ? (
+            <div className="text-sm text-red-600">读取失败：{cacheError}</div>
+          ) : cacheStats ? (
+            <div className="space-y-1 text-sm text-zinc-700">
+              <div>阅读缓存：{formatBytes(cacheStats.totalBytes)}</div>
+              <div>
+                文件数：{cacheStats.totalFiles} · 漫画数：{cacheStats.totalComics}
+              </div>
+              <div>计算耗时：{cacheStats.elapsedMs ? `${cacheStats.elapsedMs} ms` : "—"}</div>
+              <div className="text-xs text-zinc-500">
+                更新于：{cacheStats.updatedAt ? new Date(cacheStats.updatedAt).toLocaleString() : "—"}
+              </div>
+            </div>
+          ) : (
+            <div className="text-sm text-zinc-500">加载中…</div>
+          )}
+          {cacheDetailOpen ? (
+            <div className="mt-3 overflow-hidden rounded-md border border-zinc-200">
+              {cacheItems.length === 0 ? (
+                <div className="p-3 text-sm text-zinc-500">暂无阅读缓存条目</div>
+              ) : (
+                <div className="max-h-80 overflow-auto divide-y divide-zinc-100">
+                  {cacheItems.map((item) => (
+                    <div key={item.aid} className="flex items-center gap-3 px-3 py-2 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-zinc-900">#{item.aid}</div>
+                        <div className="truncate text-xs text-zinc-500">
+                          {formatBytes(item.bytes)} · {item.files} 个文件
+                          {item.newestMs ? ` · 最近 ${new Date(item.newestMs).toLocaleString()}` : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-xs text-red-600 hover:bg-zinc-50 disabled:opacity-60"
+                        onClick={() => void removeCacheItem(item.aid)}
+                        disabled={Boolean(cacheItemDeleting[item.aid]) || cacheRefreshing || cacheCleaning}
+                      >
+                        {cacheItemDeleting[item.aid] ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        删除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+              <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">阅读进度数据库</div>
+          <div className="space-y-2 text-xs text-zinc-600">
+            <div>导出/导入的是 read-progress.sled 目录的压缩包。</div>
+            <div>导入后建议重启应用生效。</div>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
               onClick={() => {
                 void (async () => {
                   try {
-                    setProxyLoading(true);
-                    setProxyMsg(null);
                     const { invoke } = await import("@tauri-apps/api/core");
-                    const v = socksProxy.trim();
-                    await invoke("api_config_set_socks_proxy", { proxy: v ? v : null });
-                    setProxyMsg({ ok: true, text: "已保存（下次请求生效）" });
-                    window.setTimeout(() => setProxyMsg(null), 1500);
+                    const res = await invoke<{ path: string }>("api_read_progress_export", {
+                      path: null,
+                    });
+                    showToast({ ok: true, text: `已导出：${res.path}` });
                   } catch (e) {
                     const msg = e instanceof Error ? e.message : String(e);
-                    setProxyMsg({ ok: false, text: `保存失败：${msg}` });
-                    window.setTimeout(() => setProxyMsg(null), 2500);
-                  } finally {
-                    setProxyLoading(false);
+                    showToast({ ok: false, text: `导出失败：${msg}` });
                   }
                 })();
               }}
             >
-              保存
+              导出
             </button>
             <button
               type="button"
-              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
-              disabled={proxyLoading}
-              onClick={() => setSocksProxy("")}
-            >
-              清空
-            </button>
-          </div>
-          {proxyMsg ? (
-            <div
-              className={`rounded-md border bg-white p-2 text-sm ${
-                proxyMsg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
-              }`}
-            >
-              {proxyMsg.text}
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="text-sm font-medium text-zinc-900">API 域名</div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
-              disabled={apiDomainRefreshing}
-              onClick={() => void refreshApiDomainList()}
-            >
-              {apiDomainRefreshing ? (
-                <span className="flex items-center gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  更新中...
-                </span>
-              ) : (
-                <span className="flex items-center gap-1">
-                  <RefreshCw className="h-3 w-3" />
-                  更新列表
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
-              disabled={apiLatencyLoading || apiDomainRefreshing || apiBaseList.length === 0}
-              onClick={() => void speedTestApiDomainList()}
-            >
-              {apiLatencyLoading ? (
-                <span className="flex items-center gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  测速中...
-                </span>
-              ) : (
-                "测速"
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-[1fr_90px] items-center gap-x-4 gap-y-2 text-xs">
-          <div className="text-zinc-600">域名</div>
-          <div className="text-center text-zinc-600">上次测速</div>
-          {apiBaseList.length ? (
-            apiBaseList.map((base) => {
-              const active = apiBase && base === apiBase;
-              const latency = apiLatency[base];
-              const switching = apiBaseSwitching === base;
-              return (
-                <div key={base} className="contents">
-                  <button
-                    type="button"
-                    disabled={active || apiDomainRefreshing || apiBaseSwitching != null}
-                    onClick={() => void selectApiBase(base)}
-                    className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-zinc-50 disabled:opacity-60 ${
-                      active ? "text-emerald-600" : "text-zinc-700"
-                    }`}
-                    title={base}
-                  >
-                    {active ? (
-                      <Check className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <span className="h-3 w-3 shrink-0 rounded-full border border-zinc-300" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate">{base}</span>
-                    {switching ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : null}
-                    {active ? <span className="shrink-0 text-[10px]">当前</span> : null}
-                  </button>
-                  <div
-                    className={`text-center ${
-                      latency ? (latency.ok ? "text-zinc-600" : "text-red-600") : "text-zinc-400"
-                    }`}
-                    title={latency?.text ?? ""}
-                  >
-                    {latency?.text ?? "—"}
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <div className="col-span-2 text-center text-xs text-zinc-500">暂无可用域名</div>
-          )}
-        </div>
-
-        <div className="mt-2 text-xs text-zinc-500">选择后作为优先域名；请求失败时仍会自动切换。</div>
-      </div>
-
-      <div className="rounded-lg bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读进度数据库</div>
-        <div className="space-y-2 text-xs text-zinc-600">
-          <div>导出/导入的是 read-progress.sled 目录的压缩包。</div>
-          <div>导入后建议重启应用生效。</div>
-        </div>
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              void (async () => {
-                try {
-                  const { invoke } = await import("@tauri-apps/api/core");
-                  const res = await invoke<{ path: string }>("api_read_progress_export", {
-                    path: null,
-                  });
-                  showToast({ ok: true, text: `已导出：${res.path}` });
-                } catch (e) {
-                  const msg = e instanceof Error ? e.message : String(e);
-                  showToast({ ok: false, text: `导出失败：${msg}` });
-                }
-              })();
-            }}
-          >
-            导出
-          </button>
-          <button
-            type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
-            onClick={() => {
-              void (async () => {
-                try {
-                  const { invoke } = await import("@tauri-apps/api/core");
-                  const path = window.prompt("导入路径（zip 包）");
-                  if (!path || !path.trim()) {
-                    showToast({ ok: false, text: "导入路径不能为空" });
-                    return;
+              className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const { invoke } = await import("@tauri-apps/api/core");
+                    const path = window.prompt("导入路径（zip 包）");
+                    if (!path || !path.trim()) {
+                      showToast({ ok: false, text: "导入路径不能为空" });
+                      return;
+                    }
+                    await invoke("api_read_progress_import", {
+                      path: path.trim(),
+                    });
+                    showToast({ ok: true, text: "已导入，请重启应用生效" });
+                  } catch (e) {
+                    const msg = e instanceof Error ? e.message : String(e);
+                    showToast({ ok: false, text: `导入失败：${msg}` });
                   }
-                  await invoke("api_read_progress_import", {
-                    path: path.trim(),
-                  });
-                  showToast({ ok: true, text: "已导入，请重启应用生效" });
-                } catch (e) {
-                  const msg = e instanceof Error ? e.message : String(e);
-                  showToast({ ok: false, text: `导入失败：${msg}` });
-                }
-              })();
-            }}
-          >
-            导入
-          </button>
+                })();
+              }}
+            >
+              导入
+            </button>
+          </div>
         </div>
-      </div>
+      </details>
+      <details className="jm-options rounded-lg bg-white">
+        <summary>网络与代理</summary>
+        <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">网络代理</div>
+          <div className="space-y-3">
+            <div className="text-xs text-zinc-500">
+              SOCKS 代理（示例：<span className="font-mono">socks5://127.0.0.1:1080</span>），留空表示不使用代理。
+            </div>
+            <input
+              className="h-9 w-full rounded-pill border border-zinc-300 px-3.5 text-[13px]"
+              placeholder="socks5://127.0.0.1:1080"
+              value={socksProxy}
+              // A URL, not prose: keep Gboard from capitalising or "correcting" it.
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => setSocksProxy(e.currentTarget.value)}
+            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+                disabled={proxyLoading}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      setProxyLoading(true);
+                      setProxyMsg(null);
+                      const { invoke } = await import("@tauri-apps/api/core");
+                      const v = socksProxy.trim();
+                      await invoke("api_config_set_socks_proxy", { proxy: v ? v : null });
+                      setProxyMsg({ ok: true, text: "已保存（下次请求生效）" });
+                      window.setTimeout(() => setProxyMsg(null), 1500);
+                    } catch (e) {
+                      const msg = e instanceof Error ? e.message : String(e);
+                      setProxyMsg({ ok: false, text: `保存失败：${msg}` });
+                      window.setTimeout(() => setProxyMsg(null), 2500);
+                    } finally {
+                      setProxyLoading(false);
+                    }
+                  })();
+                }}
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+                disabled={proxyLoading}
+                onClick={() => setSocksProxy("")}
+              >
+                清空
+              </button>
+            </div>
+            {proxyMsg ? (
+              <div
+                className={`rounded-md border bg-white p-2 text-sm ${
+                  proxyMsg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
+                }`}
+              >
+                {proxyMsg.text}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="text-sm font-medium text-zinc-900">API 域名</div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+                disabled={apiDomainRefreshing}
+                onClick={() => void refreshApiDomainList()}
+              >
+                {apiDomainRefreshing ? (
+                  <span className="flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    更新中...
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1">
+                    <RefreshCw className="h-3 w-3" />
+                    更新列表
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+                disabled={apiLatencyLoading || apiDomainRefreshing || apiBaseList.length === 0}
+                onClick={() => void speedTestApiDomainList()}
+              >
+                {apiLatencyLoading ? (
+                  <span className="flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    测速中...
+                  </span>
+                ) : (
+                  "测速"
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-[1fr_90px] items-center gap-x-4 gap-y-2 text-xs">
+            <div className="text-zinc-600">域名</div>
+            <div className="text-center text-zinc-600">上次测速</div>
+            {apiBaseList.length ? (
+              apiBaseList.map((base) => {
+                const active = apiBase && base === apiBase;
+                const latency = apiLatency[base];
+                const switching = apiBaseSwitching === base;
+                return (
+                  <div key={base} className="contents">
+                    <button
+                      type="button"
+                      disabled={active || apiDomainRefreshing || apiBaseSwitching != null}
+                      onClick={() => void selectApiBase(base)}
+                      className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-zinc-50 disabled:opacity-60 ${
+                        active ? "text-emerald-600" : "text-zinc-700"
+                      }`}
+                      title={base}
+                    >
+                      {active ? (
+                        <Check className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <span className="h-3 w-3 shrink-0 rounded-full border border-zinc-300" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{base}</span>
+                      {switching ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : null}
+                      {active ? <span className="shrink-0 text-[10px]">当前</span> : null}
+                    </button>
+                    <div
+                      className={`text-center ${
+                        latency ? (latency.ok ? "text-zinc-600" : "text-red-600") : "text-zinc-400"
+                      }`}
+                      title={latency?.text ?? ""}
+                    >
+                      {latency?.text ?? "—"}
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="col-span-2 text-center text-xs text-zinc-500">暂无可用域名</div>
+            )}
+          </div>
+
+          <div className="mt-2 text-xs text-zinc-500">选择后作为优先域名；请求失败时仍会自动切换。</div>
+        </div>
+      </details>
 
       {appVersion ? (
         <div className="rounded-lg bg-white p-4">
@@ -1248,6 +1223,28 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           )}
         </div>
       ) : null}
+      <details className="jm-options rounded-lg bg-white">
+        <summary>账号管理</summary>
+        <div className="rounded-lg bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-zinc-900">账号</div>
+          <div className="mb-3 space-y-1 text-sm text-zinc-700">
+            <div>用户名：{props.session.user.username}</div>
+            <div>UID：{String(props.session.user.uid)}</div>
+            <div>
+              等级：LV{props.session.user.level}
+              {showTitle ? ` · ${props.session.user.level_name}` : ""}
+            </div>
+            <div>金币：{props.session.user.coin}</div>
+          </div>
+          <button
+            type="button"
+            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] font-medium text-zinc-900 hover:bg-zinc-50"
+            onClick={props.onLogout}
+          >
+            退出登录
+          </button>
+        </div>
+      </details>
     </div>
   );
 }

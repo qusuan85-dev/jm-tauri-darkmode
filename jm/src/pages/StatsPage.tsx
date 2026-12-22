@@ -1,3 +1,4 @@
+import ReadingTrend from "../components/ReadingTrend";
 /**
  * 阅读统计页。
  *
@@ -43,7 +44,8 @@ export default function StatsPage() {
     return { days: list, summary: summarize(list) };
   }, [refreshKey]);
 
-  const reset = () => {    if (!window.confirm("清除全部阅读统计？此操作不可撤销（不影响阅读进度）。")) return;
+  const reset = () => {
+    if (!window.confirm("清除全部阅读统计？此操作不可撤销（不影响阅读进度）。")) return;
     clearReadStats();
     setRefreshKey((v) => v + 1);
     showToast({ ok: true, text: "已清除阅读统计" });
@@ -67,6 +69,7 @@ export default function StatsPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      <h1 className="text-2xl font-semibold">阅读统计</h1>
       <div className="flex gap-2">
         <StatCard
           Icon={Clock}
@@ -89,6 +92,7 @@ export default function StatsPage() {
         />
       </div>
 
+      <ReadingTrend days={days} />
       <div className="rounded-lg border border-zinc-200 bg-white p-4">
         <ReadingHeatmap days={days} />
       </div>
@@ -143,6 +147,8 @@ export default function StatsPage() {
 
       <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white p-3">
         <div className="min-w-0 text-[11px] text-zinc-500">统计只存在本机，不联网</div>
+        <details>
+          <summary className="cursor-pointer py-3 text-xs text-zinc-600">更多操作</summary>
         <button
           type="button"
           onClick={reset}
@@ -151,6 +157,7 @@ export default function StatsPage() {
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           清除统计
         </button>
+        </details>
       </div>
     </div>
   );

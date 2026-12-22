@@ -23,7 +23,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 
 /** Light-mode fill values from src/index.css. */
 const ACCENT_LIGHT = {
-  blue: "rgb(37, 99, 235)",
+  blue: "rgb(40, 95, 234)",
   purple: "rgb(124, 58, 237)",
   default: "rgb(24, 24, 27)",
 };
@@ -36,7 +36,7 @@ const ACCENT_FG_LIGHT = "rgb(255, 255, 255)";
 const ACCENT_FG_DARK = "rgb(9, 9, 11)";
 
 function appearanceCard(page: Page) {
-  return page.locator("div.rounded-lg.border.bg-white").first();
+  return page.locator(".jm-search > div:last-child").first();
 }
 
 async function css(page: Page, selector: string, prop: string) {
@@ -73,6 +73,7 @@ test("强调色切换作用于主按钮与滑块，并可持久化", async ({ pa
   await expectStyle(primary, "color", ACCENT_FG_LIGHT);
 
   // Native controls follow the accent too.
+  await page.getByText("阅读设置", { exact: true }).click();
   const range = page.locator('input[type="range"]:visible').first();
   expect(await range.evaluate((el) => getComputedStyle(el).accentColor)).toBe(ACCENT_LIGHT.blue);
 
@@ -112,7 +113,7 @@ test("圆角尺度：卡片 16px、控件 12px", async ({ page }) => {
   await page.goto("/#/home/settings");
 
   // Cards use `rounded-lg`, controls `rounded-md`.
-  expect(await css(page, "div.rounded-lg.border.bg-white", "border-top-left-radius")).toBe("16px");
+  expect(await css(page, "div.rounded-lg.bg-white", "border-top-left-radius")).toBe("16px");
   expect(await css(page, "button.rounded-md, input.rounded-md", "border-top-left-radius")).toBe(
     "12px",
   );
@@ -145,7 +146,7 @@ test("底部导航是悬浮的液态玻璃", async ({ page }) => {
   expect(style.width).toBeLessThan(412);
 
   // Nav labels stay readable: the bar's own labels use the app's text tokens.
-  await expect(page.locator(".mobile-bottom-nav").getByText("设置")).toBeVisible();
+  await expect(page.locator(".mobile-bottom-nav").getByText("我的")).toBeVisible();
   await shot(page, "glass-nav-light");
 });
 
@@ -171,7 +172,7 @@ test("悬浮导航栏让内容从玻璃后穿过，且不遮挡页面底部", as
     window.scrollTo(0, Math.round((document.documentElement.scrollHeight - window.innerHeight) * 0.55));
   });
   const spansBar = await page
-    .locator("div.rounded-lg.border.bg-white")
+    .locator(".jm-search > div:last-child")
     .last()
     .evaluate((el) => {
       const bar = document.querySelector(".mobile-bottom-nav > div") as HTMLElement;
@@ -200,7 +201,7 @@ test("悬浮导航栏让内容从玻璃后穿过，且不遮挡页面底部", as
       async () => {
         await page.evaluate(() => window.scrollTo(0, 999_999));
         const cardBottom = await page
-          .locator("div.rounded-lg.border.bg-white")
+          .locator(".jm-search > div:last-child")
           .last()
           .evaluate((el) => el.getBoundingClientRect().bottom);
         const barTop = await bar.evaluate((el) => el.getBoundingClientRect().top);
@@ -212,21 +213,15 @@ test("悬浮导航栏让内容从玻璃后穿过，且不遮挡页面底部", as
   await shot(page, "glass-nav-bottom-clear");
 });
 
-test("底部导航的「阅读」菜单能弹出并跳转", async ({ page }) => {
-  // Regression: the floating bar must not clip its own popover. With
-  // `overflow-hidden` on the bar the menu was rendered but unreachable, which
-  // made the 阅读 tab look broken.
+test("底部五栏直达书架并可切换分区", async ({ page }) => {
   await installTauriMock(page);
   await page.goto("/#/home/home");
-
   const nav = page.locator(".mobile-bottom-nav");
-  await nav.getByRole("button", { name: "阅读", exact: true }).click();
-
-  const favorites = nav.getByRole("link", { name: "在线收藏", exact: true });
-  await expect(favorites).toBeVisible();
-  await shot(page, "glass-nav-read-menu");
-
-  // Reachable, not just present: the click has to land on the link.
-  await favorites.click();
-  await expect(page).toHaveURL(/\/#\/home\/favorites$/);
+  await expect(nav.getByRole("link")).toHaveCount(5);
+  await nav.getByRole("link", { name: "书架" }).click();
+  await expect(page).toHaveURL(/home\/favorites$/);
+  await page.getByRole("tab", { name: "浏览记录" }).click();
+  await expect(nav.getByRole("link", { name: "书架" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("tab", { name: "已缓存" }).click();
+  await expect(page).toHaveURL(/home\/cached$/);
 });

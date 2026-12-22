@@ -19,7 +19,7 @@ export const DEFAULT_ACCENT: AccentKey = "blue";
 
 /** `swatch` is only used to paint the picker dots. */
 export const ACCENTS: { key: AccentKey; label: string; swatch: string }[] = [
-  { key: "blue", label: "蓝", swatch: "#2563eb" },
+  { key: "blue", label: "蓝", swatch: "#285fea" },
   { key: "purple", label: "紫", swatch: "#7c3aed" },
   { key: "cyan", label: "青", swatch: "#0e7490" },
   { key: "green", label: "绿", swatch: "#166534" },

@@ -128,7 +128,7 @@ test("切到别的页面再回来，搜索条件、结果与滚动位置都保�
   await expect(page).toHaveURL(/\/#\/home\/home$/);
   await expect(page.getByText("Result 001", { exact: true })).toHaveCount(0);
 
-  await page.getByRole("link", { name: /搜索/ }).click();
+  await page.getByRole("link", { name: "搜索", exact: true }).click();
   await expect(page).toHaveURL(/\/#\/home\/search/);
 
   // Same query, same results, and — crucially — no refetch.
@@ -154,7 +154,7 @@ test("清空结果后不再保留上一次搜索", async ({ page }) => {
   await expect(page.getByText("暂无结果")).toBeVisible();
 
   await page.getByRole("link", { name: /首页/ }).click();
-  await page.getByRole("link", { name: /搜索/ }).click();
+  await page.getByRole("link", { name: "搜索", exact: true }).click();
   await expect(resultRows(page)).toHaveCount(0);
 });
 

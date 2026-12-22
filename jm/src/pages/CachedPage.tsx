@@ -15,7 +15,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
-import ShelfTabs from "../components/ShelfTabs";
+import ShelfTabs, { useShelfColumns } from "../components/ShelfTabs";
 import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
 import { refreshCachedAlbums } from "../cache/cachedAlbums";
@@ -118,6 +118,7 @@ export default function CachedPage(props: {
     startPage?: number,
   ) => void;
 }) {
+  const grid = useShelfColumns();
   const [viewMode, setViewMode] = usePersistedViewMode(viewKey);
   const [sortMode, setSortMode] = useState<CachedSort>(() => {
     const v = readStorage(sortKey);
@@ -318,14 +319,14 @@ export default function CachedPage(props: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <ShelfTabs />
+      <ShelfTabs grid={viewMode === "card" ? grid : undefined} />
       <div className="font-mono text-[11px] tracking-wide text-zinc-500">
         已缓存 · {rows.length} 个本子 · 共 {formatBytes(totalBytes)}
         {visible.length !== rows.length ? ` · 筛选出 ${visible.length} 个` : ""}
         {loading && rows.length > 0 ? " · 正在刷新…" : ""}
       </div>
 
-      <div className="min-w-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <input
             className="h-9 min-w-[160px] flex-1 rounded-pill border border-zinc-300 px-3.5 text-[13px]"
@@ -411,7 +412,7 @@ export default function CachedPage(props: {
             />
           </div>
         ) : viewMode === "card" ? (
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+          <div className={`mt-3 grid gap-2 ${grid.columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
             {visible.map((row) => (
               <div
                 key={row.aid}
@@ -443,16 +444,16 @@ export default function CachedPage(props: {
                     {formatBytes(row.bytes)} · {row.files} 个文件
                     {row.cachedChapters ? ` · 已存 ${row.cachedChapters} 话` : ""}
                   </div>
-                  <div className="mt-auto flex items-center gap-2">
+                  <div className="mt-auto flex flex-col gap-1">
                     <Button
-                      className="h-7 flex-1 rounded-md border border-zinc-200 bg-surface text-xs text-zinc-900 hover:bg-zinc-50"
+                      className="min-h-10 flex-1 rounded-md border border-zinc-200 bg-surface text-xs text-zinc-900 hover:bg-zinc-50"
                       onClick={() => void openReader(row)}
                       loading={!!openReaderLoading[row.aid]}
                     >
                       阅读
                     </Button>
                     <Button
-                      className="h-7 flex-1 rounded-md border border-zinc-200 bg-surface text-xs text-red-600 hover:bg-zinc-50"
+                      className="min-h-10 flex-1 rounded-md border border-zinc-200 bg-surface text-xs text-red-600 hover:bg-zinc-50"
                       onClick={() => setPendingDelete(row)}
                       loading={!!deleting[row.aid]}
                     >

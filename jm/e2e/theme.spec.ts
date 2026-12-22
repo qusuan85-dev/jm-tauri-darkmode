@@ -23,8 +23,8 @@ const LATEST_ITEMS = [
   { id: "50003", name: "Sample Comic C", author: "Author C", category: { title: "Long" } },
 ];
 
-const WINDOW_BG_DARK = "rgb(9, 9, 11)";
-const SURFACE_BG_DARK = "rgb(24, 24, 27)";
+const WINDOW_BG_DARK = "rgb(16, 18, 24)";
+const SURFACE_BG_DARK = "rgb(28, 32, 43)";
 const PRIMARY_TEXT_DARK = "rgb(244, 244, 245)";
 const BORDER_DARK = "rgb(45, 45, 51)";
 
@@ -105,7 +105,7 @@ test("appearance setting switches to dark, re-maps tokens and persists", async (
 
   await page.getByRole("button", { name: "浅色" }).click();
   await expect(html).not.toHaveClass(/dark/);
-  expect(await style(page, "html", "background-color")).toBe("rgb(244, 244, 245)");
+  expect(await style(page, "html", "background-color")).toBe("rgb(247, 248, 252)");
 });
 
 test("dark theme leaves no light surfaces on list pages", async ({ page }) => {

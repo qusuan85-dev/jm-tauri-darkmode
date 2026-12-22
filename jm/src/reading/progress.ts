@@ -10,6 +10,7 @@ export type ReadProgress = {
   chapterSort?: string;
   chapterName?: string;
   pageIndex?: number;
+  pageCount?: number;
 };
 
 const KEY = "jm_read_progress_v2";

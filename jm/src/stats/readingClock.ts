@@ -87,8 +87,8 @@ export function startReadingClock(
   return {
     stop() {
       if (stopped) return;
-      // 先把还没落盘的那一段记掉，再停表。
-      flush();
+      // A paused clock has already flushed its foreground interval.
+      if (timer !== null) flush();
       stopped = true;
       if (timer !== null) window.clearInterval(timer);
       timer = null;

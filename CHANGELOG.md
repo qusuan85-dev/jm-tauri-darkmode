@@ -1,6 +1,21 @@
 # 更新说明
 
-## v0.1.25+darkmode4（当前版本）
+## v0.1.25+redesign10（当前版本）
+
+### 界面与阅读体验
+- 首页新增「继续阅读」，显示上次读到的章节和页码。调整书架、搜索、设置及深色模式的布局。
+- 阅读时轻点中央打开工具栏，拖动滑块跳页。可调整阅读亮度、图片间距和翻页方向。
+- 阅读统计新增周、月、年趋势，点击热力图查看当天记录。
+- 优化长章节图片加载，修复连续阅读切换章节时的进度偏移。
+
+### Android 安装
+下载 jm-0.1.25-redesign10-arm64.apk，适用于 ARM64 设备。沿用 redesign9 的包名 com.aa.jm 和签名，可直接覆盖安装，无需卸载。JM Preview 是独立应用，其数据不会自动迁移。
+
+版本名 0.1.25+redesign10，版本代码 1797931161。已通过 72 项浏览器自动化测试，尚未进行真机覆盖安装验证。
+
+SHA-256 91eef185d081d75a9ba32e2e6620f6018f14abb40e74d448bcfc1cd36fec1cbf
+
+## v0.1.25+darkmode4
 
 > 版本名 `0.1.25+darkmode4` · versionCode `1784900003` · 包名 `com.aa.jm`
 > 下载：见 [Releases](https://github.com/qusuan85-dev/jm-tauri-darkmode/releases)

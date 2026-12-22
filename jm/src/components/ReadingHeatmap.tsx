@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { getAllReadProgress } from "../reading/progress";
+import { worksOpenedOn } from "../stats/readStats";
 /**
  * 阅读热力图：列 = 周，行 = 周一..周日，颜色深浅 = 当天阅读时长。
  *
@@ -31,8 +34,15 @@ export default function ReadingHeatmap(props: {
   today?: Date;
 }) {
   const [selected, setSelected] = useState<HeatCell | null>(null);
+  const works = useMemo(() => {
+    if (!selected) return [];
+    const ids = worksOpenedOn(selected.key);
+    const titles = new Map(getAllReadProgress().map((p) => [p.aid, p.title]));
+    return ids.map((id) => ({ id, title: titles.get(id) || "AID " + id }));
+  }, [selected]);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const weeks = props.weeks ?? useAdaptiveWeeks();
+  const adaptiveWeeks = useAdaptiveWeeks();
+  const weeks = props.weeks ?? adaptiveWeeks;
 
   const model = useMemo(
     () => buildHeatmap(props.days, props.today ?? new Date(), weeks),
@@ -46,7 +56,8 @@ export default function ReadingHeatmap(props: {
     if (el) el.scrollLeft = el.scrollWidth;
   }, [weeks]);
 
-  const activeDays = props.days.filter((d) => d.stat.ms > 0).length;
+  const activeDays = model.weeks.reduce((sum, week) =>
+    sum + week.cells.filter((c) => !c.future && (c.stat?.ms ?? 0) > 0).length, 0);
   const cellOf = (cell: HeatCell) => (cell.stat?.ms ?? 0);
 
   return (
@@ -71,21 +82,21 @@ export default function ReadingHeatmap(props: {
         <div ref={scrollerRef} className="min-w-0 flex-1 overflow-x-auto pb-1">
           <div className="inline-flex flex-col gap-1">
             {/* 月份标签行：和下面的列一一对齐（列宽 12 + 间距 3） */}
-            <div className="flex gap-[3px]">
+            <div className="flex gap-[2px]">
               {model.weeks.map((_, index) => {
                 const label = model.monthLabels.find((m) => m.column === index);
                 return (
                   <span
                     key={index}
-                    className="relative w-3 flex-none whitespace-nowrap text-[9px] leading-[14px] text-zinc-400"
+                    className="relative h-[14px] w-3 flex-none whitespace-nowrap text-[9px] leading-[14px] text-zinc-400"
                   >
-                    {label ? <span className="absolute left-0 top-0">{label.label}</span> : null}
+                    {label ? <span className={index === model.weeks.length - 1 ? "absolute right-0 top-0" : "absolute left-0 top-0"}>{label.label}</span> : null}
                   </span>
                 );
               })}
             </div>
 
-            <div className="flex gap-[3px]" role="grid" aria-label="阅读热力图">
+            <div className="flex gap-[2px]" role="grid" aria-label="阅读热力图">
               {model.weeks.map((week, weekIndex) => (
                 <div key={weekIndex} className="flex flex-col gap-[3px]" role="row">
                   {week.cells.map((cell) => {
@@ -137,6 +148,17 @@ export default function ReadingHeatmap(props: {
         </div>
       </div>
 
+      {selected && selected.stat?.ms ? (
+        <div className="rounded-xl bg-zinc-50 px-3 py-2 text-xs">
+          <div className="font-medium">当天阅读</div>
+          {works.length ? works.map(({ id, title }) => (
+            <Link key={id} to={`/detail/${encodeURIComponent(id)}`} state={{ fromPath: "/home/stats" }}
+              className="flex min-h-11 items-center justify-between gap-2 text-accent">
+              <span className="truncate">{title}</span><span aria-hidden>›</span>
+            </Link>
+          )) : <div className="mt-1 text-zinc-500">这一天没有保留作品明细</div>}
+        </div>
+      ) : null}
       <div className="text-[10px] text-zinc-400">
         只统计 App 在前台时的阅读时长 · 单次最多补记 90 秒
       </div>

@@ -22,14 +22,14 @@
    * by hairlines and by one recessed panel tone — not by stacked grey boxes. */
   --jm-surface: 255 255 255; /* cards, popovers, toolbars (`bg-white`)        */
   --jm-zinc-50: 247 247 247; /* inset panels + hover/selected feedback        */
-  --jm-zinc-100: 244 244 245; /* window background                            */
+  --jm-zinc-100: 247 248 252; /* window background                            */
   --jm-hairline: 232 232 235; /* extra-subtle separators                     */
 
   /* Neutral scale — four text levels: 900 ink / 700 body / 500 mute / 400 faint */
   --jm-zinc-200: 232 232 235; /* borders / dividers                            */
   --jm-zinc-300: 209 209 214; /* strong borders                               */
   --jm-zinc-400: 168 168 176; /* placeholders, faint text                     */
-  --jm-zinc-500: 130 130 140; /* muted text                                   */
+  --jm-zinc-500: 97 107 125; /* muted text                                   */
   --jm-zinc-600: 113 113 122; /* secondary text                                */
   --jm-zinc-700: 59 59 64; /* body text                                       */
   --jm-zinc-800: 39 39 42; /* emphasised text, hover fill                      */
@@ -71,15 +71,15 @@
      page, which is the whole point of a reader. Cards sit one step above the
      window; `zinc-50` stays the *recessive* tone it is in light mode, so
      insets keep reading as insets and `hover:bg-zinc-50` keeps its delta. */
-  --jm-surface: 24 24 27;
+  --jm-surface: 28 32 43;
   --jm-zinc-50: 19 19 23;
-  --jm-zinc-100: 9 9 11;
+  --jm-zinc-100: 16 18 24;
   --jm-hairline: 45 45 51;
 
   --jm-zinc-200: 45 45 51;
   --jm-zinc-300: 54 59 64;
   --jm-zinc-400: 84 89 94;
-  --jm-zinc-500: 125 130 135;
+  --jm-zinc-500: 160 169 188;
   --jm-zinc-600: 161 161 170;
   --jm-zinc-700: 219 219 224;
   --jm-zinc-800: 244 244 245;
@@ -104,7 +104,7 @@
 /* Fallback (no attribute yet, i.e. before the pre-paint script runs) = blue. */
 :root,
 :root[data-accent="blue"] {
-  --jm-accent: 37 99 235;
+  --jm-accent: 40 95 234;
   --jm-accent-strong: 29 78 216;
   --jm-accent-fg: 255 255 255;
 }
@@ -684,4 +684,52 @@ html[data-shell="android"] select {
 }
 .dark .jm-heat-future {
   box-shadow: inset 0 0 0 1px rgb(39 39 42);
+}
+
+/* Reader library surfaces */
+.jm-resume {
+  background: radial-gradient(ellipse at right top, rgb(var(--jm-accent) / .66), transparent 82%),
+    linear-gradient(115deg, #16223e, #2e4678);
+  color: #fff;
+}
+.jm-options summary {
+  padding: 16px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+}
+.jm-options[open] summary { border-bottom: 1px solid rgb(var(--jm-hairline)); }
+.jm-search [role="group"] button { min-width: 38px; }
+@media (max-width: 420px) {
+  .jm-search [role="group"] button span { font-size: 0; gap: 0; justify-content: center; }
+  .jm-search [role="group"] button svg { width: 17px; height: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-mobile-safe-bottom img { animation: jm-cover-in 200ms ease-out; }
+  @keyframes jm-cover-in { from { opacity: 0; } to { opacity: 1; } }
+}
+
+.jm-reader-glass {
+  background: rgb(18 23 35 / 94%);
+  color: #f6f8ff;
+  color-scheme: dark;
+  box-shadow: 0 8px 36px #0003;
+  border: 1px solid #ffffff1a;
+}
+@supports (backdrop-filter: blur(12px)) {
+  .jm-reader-glass { background: rgb(18 23 35 / 86%); backdrop-filter: blur(18px); }
+}
+.jm-reader-glass select { background: #303747; color: #f6f8ff; border-color: #ffffff1a; }
+.jm-reader-glass input { accent-color: #92baff; }
+.jm-reader-glass button:not(:disabled):active { background-color: #ffffff29; }
+.jm-reader-glass button, .jm-reader-glass strong { color: #f6f8ff; }
+.jm-reader-glass select, .jm-reader-glass input[type=range] { touch-action: manipulation; }
+@media (max-height: 480px) and (min-width: 600px) {
+  .jm-sheet-bottom[data-reader-tools] > div { max-width: 530px; padding: 12px 16px; }
+}
+[data-reader-tools] { touch-action: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .jm-bar { transform-origin: bottom; animation: jm-bar-enter 210ms ease-out; transition: opacity 180ms; }
+  @keyframes jm-bar-enter { from { transform: scaleY(.12); } to { transform: scaleY(1); } }
 }
